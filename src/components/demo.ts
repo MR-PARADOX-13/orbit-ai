@@ -1,10 +1,7 @@
-export interface DemoCard {
-  badge: string;
-  title: string;
-  price: string;
-  blurb: string;
-  specs: string[];
-}
+import type { ChatCard } from "@/lib/api-schema";
+
+/* Demo cards are the same validated ChatCard the API returns — with isLive:false. */
+export type DemoCard = ChatCard;
 
 export interface ChatMessage {
   id: number;
@@ -19,6 +16,8 @@ const LAPTOP_CARD: DemoCard = {
   price: "80,000",
   blurb: "Placeholder card content. Specs shown here are illustrative layout data, not verified product facts.",
   specs: ["16 GB RAM (sample)", '14" display (sample)', "1.2 kg (sample)"],
+  alternates: [],
+  isLive: false,
 };
 
 const HEADPHONE_CARD: DemoCard = {
@@ -27,6 +26,8 @@ const HEADPHONE_CARD: DemoCard = {
   price: "5,000",
   blurb: "Placeholder card content. Price and battery figures are sample layout data, not verified product facts.",
   specs: ["35 h battery (sample)", "ANC (sample)", "USB-C (sample)"],
+  alternates: [],
+  isLive: false,
 };
 
 const GADGET_CARD: DemoCard = {
@@ -35,6 +36,8 @@ const GADGET_CARD: DemoCard = {
   price: "3,999",
   blurb: "Placeholder card content. This row only demonstrates how a value pick would render in the real build.",
   specs: ["Must-haves (sample)", "Nice-to-haves (sample)", "Warranty (sample)"],
+  alternates: [],
+  isLive: false,
 };
 
 /* Local mock "assistant". Isolated here so it can be replaced by a real

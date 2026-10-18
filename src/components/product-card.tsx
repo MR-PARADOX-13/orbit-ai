@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { DemoCard } from "@/components/demo";
+import type { ChatCard } from "@/lib/api-schema";
 import { CheckIcon } from "@/components/icons";
 
 /* Product glyph: simple line-art device inside a clay tile */
@@ -17,12 +17,13 @@ function ProductGlyph() {
   );
 }
 
-export function ProductCard({ data }: { data: DemoCard }) {
+export function ProductCard({ data }: { data: ChatCard }) {
   const [saved, setSaved] = useState(false);
+  const demo = !data.isLive;
 
   return (
     <article
-      aria-label={`${data.title} — demo product card`}
+      aria-label={`${data.title} — ${demo ? "demo" : "live"} product card`}
       className="w-[min(26rem,100%)] rounded-clay bg-surface p-4 shadow-raised sm:p-5"
     >
       <div className="flex gap-4">
@@ -38,23 +39,32 @@ export function ProductCard({ data }: { data: DemoCard }) {
           <h3 className="mt-1.5 truncate text-base font-bold text-ink">{data.title}</h3>
           <p className="mt-1 line-clamp-2 text-md leading-snug text-muted">{data.blurb}</p>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-xl font-extrabold text-navy">₹{data.price}</span>
+            <span className="text-xl font-extrabold text-navy">{data.price ? `₹${data.price}` : "price pending"}</span>
             <span className="text-xxs font-semibold tracking-[0.08em] text-ink-soft uppercase">
-              price placeholder
+              {demo ? "not live data" : "verified source"}
             </span>
           </div>
         </div>
       </div>
-      <ul className="mt-3 flex flex-wrap gap-1.5">
-        {data.specs.map((spec) => (
-          <li
-            key={spec}
-            className="rounded-pill bg-well px-2.5 py-1 text-xs font-medium text-ink-soft"
-          >
-            {spec}
-          </li>
-        ))}
-      </ul>
+      {data.specs.length > 0 ? (
+        <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Key requirements">
+          {data.specs.map((spec) => (
+            <li key={spec} className="rounded-pill bg-well px-2.5 py-1 text-xs font-medium text-ink-soft">
+              {spec}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {data.alternates.length > 0 ? (
+        <ol className="clay-inset mt-3 space-y-1.5 rounded-msg px-3 py-2.5" aria-label="Other ranked candidates">
+          {data.alternates.map((alt, i) => (
+            <li key={alt.title} className="min-w-0 text-xs leading-snug text-ink-soft">
+              <span className="font-bold text-ink">{i + 2}. {alt.title}</span>
+              {alt.why ? <span className="text-ink-soft"> — {alt.why}</span> : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
       <div className="mt-3.5 flex items-center gap-3">
         <button
           type="button"
@@ -65,7 +75,7 @@ export function ProductCard({ data }: { data: DemoCard }) {
           {saved ? <CheckIcon className="h-4 w-4" strokeWidth={2.5} /> : null}
           {saved ? "Saved for comparison (demo)" : "Compare"}
         </button>
-        <p className="min-w-0 text-xs text-ink-soft">Demo card — not live data</p>
+        <p className="min-w-0 text-xs text-ink-soft">{demo ? "Demo card — not live data" : "Live vendor data"}</p>
       </div>
     </article>
   );

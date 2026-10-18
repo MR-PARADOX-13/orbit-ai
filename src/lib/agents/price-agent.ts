@@ -1,9 +1,10 @@
-/* Price Comparison Agent. There is NO live product-data source configured in
-   this build, so the agent runs in heuristic_checklist mode — it evaluates
-   claims *shape* (budget realism, slot needs), and its findings are always
-   isLive:false. It must never present numbers as market data. */
+/* Price Comparison Agent. Runs in heuristic_checklist mode unless a live
+   product source is configured (SERPAPI_API_KEY, see product-source.ts).
+   Findings from the checklist are always isLive:false; findings from the live
+   source are the only isLive:true data. It never presents samples as market data. */
 import { runAgent } from "@/lib/agents/runner";
 import { parsePrice, type PriceComparison } from "@/lib/agents/schemas";
+import { getProductSource } from "@/lib/agents/product-source";
 import type { Discovery } from "@/lib/agents/schemas";
 
 const SYSTEM = `You are the price-comparison step of a shopping assistant. You have NO live access to prices, offers or stock — you knowledge-cutoff product/price notions are SAMPLES at best.
@@ -18,15 +19,27 @@ export async function runPriceAgent(
   message: string,
   signal?: AbortSignal,
 ): Promise<{ data: PriceComparison; run: import("@/lib/agents/schemas").AgentRunMeta }> {
+  // Live source (only when configured) supplies the price rows verbatim
+  const liveRows = await getProductSource()
+    .search({ q: discovery.category, budget: discovery.budget }, signal)
+    .catch(() => [] as { title: string; price: string; vendor: string; isLive: true }[]);
   const res = await runAgent(
     "price",
     parsePrice,
-    SYSTEM,
+    liveRows.length
+      ? `${SYSTEM} Live vendor rows follow; embed them verbatim with isLive:true: ${JSON.stringify(liveRows).slice(0, 1200)}`
+      : SYSTEM,
     JSON.stringify({ requirements: discovery.requirements, preferences: discovery.preferences, budget: discovery.budget, category: discovery.category, userMessage: message.slice(0, 600) }),
     signal,
   );
-  // Guardrail: this build has no live data source — force-sample any live claims
-  const safe: PriceComparison = { ...res.data, findings: res.data.findings.map((f) => ({ ...f, isLive: false })) };
+  // Guardrail: model-sample rows stay isLive:false; a row only becomes live when
+  // its title matches a real source row verbatim
+  const liveTitles = new Set(liveRows.map((f) => f.title));
+  const safe: PriceComparison = {
+    ...res.data,
+    findings: res.data.findings.map((f) => ({ ...f, isLive: liveTitles.has(f.product) })),
+    mode: liveRows.length ? "live_data" : res.data.mode,
+  };
   return { data: safe, run: res.run };
 }
 

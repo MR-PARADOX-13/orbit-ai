@@ -15,6 +15,7 @@ import { runEvidenceAgent } from "@/lib/agents/evidence-agent";
 import { composeFinalAnswer, fallbackMarkdown } from "@/lib/agents/final-answer";
 import type { LLMHistoryItem } from "@/lib/agents/orchestrator-types";
 import type { Plan } from "@/lib/agents/schemas";
+import { standardizeCard, type ChatCard, type ChatUsageItem } from "@/lib/api-schema";
 import type {
   AgentBundle,
   AgentRunMeta,
@@ -35,11 +36,12 @@ export interface PipelineInput {
 
 export interface PipelineOutput {
   answer: string;
-  card: { title: string; price: string; blurb: string; specs: string[]; badge: string } | null;
+  card: ChatCard | null;
   status: "ok" | "degraded";
   /** Discrete, secret-free note for the UI (e.g. "degraded: price agent failed") */
   degradeReason: string[];
   runs: AgentRunMeta[];
+  usage: ChatUsageItem[];
 }
 
 /* Maps provider failures to user-facing, secret-free copy */
@@ -65,7 +67,7 @@ export function userFacingError(err: LLMError): string {
 }
 
 /* Concurrency gate: bounded parallel model calls per request */
-function gate<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
+export function gate<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
   const results: T[] = new Array(tasks.length);
   let cursor = 0;
   const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
@@ -77,17 +79,26 @@ function gate<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
   return Promise.all(workers).then(() => results);
 }
 
-/** UI-facing card extracted from the audited ranking (mandatory demo labels). */
-export function cardFromRanking(ranking: Ranking | undefined): PipelineOutput["card"] {
-  if (!ranking?.items.length) return null;
-  const top = ranking.items[0];
-  return {
-    badge: "Assistant suggestion (demo)",
-    title: top.title,
-    price: "",
-    blurb: `${top.why}${top.caution ? ` Caveat: ${top.caution}` : ""}`,
-    specs: ranking.items.slice(1).map((it) => `${it.rank}. ${it.title}`),
-  };
+/**
+ * UI-facing card from the audited ranking.
+ * specs = requirement chips (attributes), alternates = other ranked candidates.
+ * Price is empty until a live product source exists (never fabricate).
+ */
+export function cardFromRanking(ranking: Ranking | undefined, discovery?: Discovery): ChatCard | null {
+  const standardized = standardizeCard(
+    ranking?.items.length
+      ? {
+          badge: "Assistant suggestion (demo)",
+          title: ranking.items[0].title,
+          price: "",
+          blurb: `${ranking.items[0].why}${ranking.items[0].caution ? ` Caveat: ${ranking.items[0].caution}` : ""}`,
+          specs: (discovery?.requirements ?? []).slice(0, 4),
+          alternates: ranking.items.slice(1).map((it) => ({ title: it.title, why: it.why })),
+          isLive: ranking.mode === "live_data",
+        }
+      : null,
+  );
+  return standardized;
 }
 
 export async function runPipeline(input: PipelineInput): Promise<PipelineOutput> {
@@ -123,6 +134,7 @@ export async function runPipeline(input: PipelineInput): Promise<PipelineOutput>
         status: "degraded",
         degradeReason: ["smalltalk"],
         runs,
+        usage: [],
       };
     }
 
@@ -233,20 +245,22 @@ export async function runPipeline(input: PipelineInput): Promise<PipelineOutput>
       else runs.push({ agent: "final-answer", model: r.model });
       return {
         answer: r.content.trim(),
-        card: cardFromRanking(bundle.ranking),
+        card: cardFromRanking(bundle.ranking, bundle.discovery),
         status,
         degradeReason: degrade,
         runs,
+        usage: runs.map((u) => ({ agent: u.agent, model: u.model, tokens: u.usage?.completionTokens })),
       };
     } catch (err) {
       if (err instanceof LLMError && (err.kind === "config" || err.kind === "billing")) throw err;
       degrade.push("final-answer-fallback");
       return {
         answer: fallbackMarkdown(bundle as never, "Composing agent hit a provider error — showing structured guidance instead."),
-        card: cardFromRanking(bundle.ranking),
+        card: cardFromRanking(bundle.ranking, bundle.discovery),
         status: "degraded",
         degradeReason: degrade,
         runs,
+        usage: runs.map((u) => ({ agent: u.agent, model: u.model, tokens: u.usage?.completionTokens })),
       };
     }
   } catch (err) {

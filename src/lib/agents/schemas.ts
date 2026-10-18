@@ -127,15 +127,18 @@ export function parsePrice(raw: string): PriceComparison {
   const d = JSON.parse(raw) as unknown;
   if (!isObj(d)) throw new Error("price: not an object");
   const findings = Array.isArray(d.findings) ? d.findings : [];
+  const mode: PriceComparison["mode"] = d.mode === "live_data" ? "live_data" : "heuristic_checklist";
   return {
-    mode: d.mode === "live_data" ? "live_data" : "heuristic_checklist",
+    mode,
+    // Honest-data rule: findings from heuristic mode can never claim to be live,
+    // regardless of what the model asserted
     findings: findings.slice(0, 4).map((f: unknown) => {
       const o = isObj(f) ? f : {};
       return {
         product: optStr(o.product, 120) ?? "",
         price: optStr(o.price, 60) ?? "",
         vendor: optStr(o.vendor, 60),
-        isLive: o.isLive === true,
+        isLive: mode === "live_data" && o.isLive === true,
       };
     }),
     guidance: strArr(d.guidance, 5),

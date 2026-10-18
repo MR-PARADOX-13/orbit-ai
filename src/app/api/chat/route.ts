@@ -54,8 +54,7 @@ export async function POST(req: Request) {
         card: out.card,
       },
       degraded: out.status === "degraded" ? out.degradeReason : undefined,
-      // Usage metadata only — never secrets, never internal errors
-      usage: out.runs.map((r) => ({ agent: r.agent, model: r.model, tokens: r.usage?.completionTokens })),
+      usage: out.usage,
     });
   } catch (err) {
     const kind: LLMError["kind"] = err instanceof LLMError ? err.kind : "provider";
