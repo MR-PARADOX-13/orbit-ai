@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+/* ── ORBIT AI · Warm Claycraft tokens ─────────────────────────────────────
+   Every value below belongs to a deliberate scale (palette, type, radius,
+   shadow, motion). Components must consume tokens — no ad-hoc numbers. */
+
+@theme {
+  /* palette */
+  --color-canvas: #f5f0e6;
+  --color-surface: #fbf8f1;
+  --color-well: #f1eadc;
+  --color-ink: #292b30;
+  --color-ink-soft: #6b6a62;   /* a11y-strong muted, safe at small sizes */
+  --color-muted: #77766f;      /* use at ≥14px only */
+  --color-clay: #e87536;
+  --color-clay-deep: #db6728;
+  --color-clay-ink: #3f1d06;   /* dark ink on orange, passes AA */
+  --color-navy: #233d63;
+  --color-powder: #a9b9d3;
+  --color-powder-tint: #e9eef6;
+  --color-peach: #f3c49d;
+  --color-line: #e5d9c7;
+
+  /* type scale — one sans family, weight contrast only */
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --text-xxs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.3125rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.375rem;
+
+  /* form — one pill radius for controls, two panel radii */
+  --radius-chip: 16px;
+  --radius-msg: 20px;
+  --radius-clay: 24px;
+  --radius-pill: 999px;
+
+  /* shadows — one raised family, one inset family, one float */
+  --shadow-raised: 8px 8px 18px #d7ccbb, -8px -8px 18px #ffffff;
+  --shadow-raised-hover: 10px 10px 24px #c9bcaa, -10px -10px 24px #ffffff;
+  --shadow-raised-sm: -4px -4px 10px rgba(255, 255, 255, 0.8), 4px 5px 10px #d6cab7;
+  --shadow-press: inset 4px 4px 9px #ddd3c5, inset -4px -4px 9px #ffffff;
+  --shadow-chip: 5px 6px 13px #d5c8b6, -5px -6px 13px rgba(255, 255, 255, 0.9);
+  --shadow-chip-hover: 6px 7px 15px #c9bcaa, -6px -7px 15px #ffffff;
+  --shadow-btn-orange: -5px -5px 12px rgba(255, 255, 255, 0.65), 5px 7px 14px rgba(232, 117, 54, 0.38), inset 1px 1px 2px rgba(255, 255, 255, 0.45);
+  --shadow-btn-orange-hover: -6px -6px 14px rgba(255, 255, 255, 0.75), 6px 9px 17px rgba(232, 117, 54, 0.48), inset 1px 1px 2px rgba(255, 255, 255, 0.5);
+  --shadow-inset: inset 4px 4px 9px #ddd3c5, inset -4px -4px 9px #ffffff;
+  --shadow-inset-focus: inset 5px 5px 10px #d6c9b6, inset -5px -5px 10px #ffffff, 0 0 0 2px var(--color-clay);
+  --shadow-float: 0 10px 24px rgba(120, 102, 78, 0.16), 0 2px 6px rgba(120, 102, 78, 0.08);
+  --shadow-dot: -2px -2px 5px rgba(255, 255, 255, 0.9), 2px 3px 5px #d6cab7, inset 1px 1px 2px rgba(255, 255, 255, 0.6);
+
+  /* motion — three durations, two easings */
+  --dur-fast: 130ms;
+  --dur: 220ms;
+  --dur-slow: 480ms;
+  --ease-clay: cubic-bezier(0.34, 1.3, 0.64, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  color-scheme: light;
+}
+
+::selection {
+  background: var(--color-peach);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-clay);
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* Raised porcelain surface (static — e.g. product card, hint pill) */
+  .clay-raised {
+    background: linear-gradient(155deg, #fffdf9 0%, #f9f3e8 60%, #f3ecdd 100%);
+    box-shadow: var(--shadow-raised);
+  }
+
+  /* Suggestion chip */
+  .clay-chip {
+    background: linear-gradient(155deg, #fffefb 0%, #f7f0e2 100%);
+    box-shadow: var(--shadow-chip);
+    transition: transform var(--dur-fast) var(--ease-clay), box-shadow var(--dur) var(--ease-out);
+  }
+  .clay-chip:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-chip-hover);
+    background: linear-gradient(155deg, #ffffff 0%, #fdf8ee 100%);
+  }
+  .clay-chip:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: var(--shadow-press);
+  }
+  .clay-chip:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+    box-shadow: var(--shadow-dot);
+    transform: none;
+  }
+
+  /* Primary clay-orange control (text buttons + circular send) */
+  .clay-btn {
+    color: var(--color-clay-ink);
+    background:
+      radial-gradient(120% 70% at 30% 18%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 48%),
+      linear-gradient(165deg, #f2925a 0%, #e87536 52%, #d96322 100%);
+    box-shadow: var(--shadow-btn-orange);
+    transition: transform var(--dur-fast) var(--ease-clay), box-shadow var(--dur) var(--ease-out), filter var(--dur) var(--ease-out);
+  }
+  .clay-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-btn-orange-hover);
+    filter: saturate(1.05) brightness(1.02);
+  }
+  .clay-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: 0 2px 6px rgba(199, 87, 30, 0.35), inset 3px 3px 7px rgba(150, 58, 7, 0.4), inset -2px -2px 5px rgba(255, 255, 255, 0.35);
+  }
+  .clay-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+    box-shadow: var(--shadow-dot);
+    transform: none;
+  }
+
+  /* Small icon control */
+  .clay-icon-btn {
+    background: linear-gradient(155deg, #fffefb 0%, #f5eede 100%);
+    box-shadow: var(--shadow-raised-sm);
+    transition: transform var(--dur-fast) var(--ease-clay), box-shadow var(--dur) var(--ease-out);
+  }
+  .clay-icon-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: -5px -5px 12px rgba(255, 255, 255, 0.9), 5px 6px 12px #c9bcaa;
+  }
+  .clay-icon-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 3px 3px 6px #ddd3c5, inset -3px -3px 6px rgba(255, 255, 255, 0.85);
+  }
+  .clay-icon-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+    box-shadow: var(--shadow-dot);
+    transform: none;
+  }
+
+  /* Inset well (composer shell, tiles) */
+  .clay-inset {
+    background: linear-gradient(160deg, #ece3d2 0%, #f3ecdc 100%);
+    box-shadow: var(--shadow-inset);
+    transition: box-shadow var(--dur) var(--ease-out);
+  }
+  .clay-well:focus-within {
+    box-shadow: var(--shadow-inset-focus);
+  }
+
+  .clay-input {
+    border: 0;
+    background: transparent;
+    outline: none;
+    resize: none;
+    color: var(--color-ink);
+  }
+  .clay-input::placeholder {
+    color: var(--color-ink-soft);
+  }
+  /* Focus is indicated by the well ring (:focus-within), restyled here */
+  .clay-well .clay-input:focus-visible {
+    outline: none;
+  }
+
+  /* Message bubbles */
+  .bubble-user {
+    background: linear-gradient(160deg, #fdeedd 0%, #f6d9b8 100%);
+    box-shadow: var(--shadow-chip);
+    border-top-right-radius: 6px;
+  }
+  .bubble-assist {
+    background: linear-gradient(155deg, #fdfbf5 0%, #f3efe5 100%);
+    box-shadow: var(--shadow-raised);
+    border-top-left-radius: 6px;
+  }
+
+  .clay-link {
+    color: var(--color-navy);
+    text-decoration: underline;
+    text-decoration-color: var(--color-clay);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  /* Decorative clay spheres (welcome state accents) */
+  .clay-sphere-orange {
+    background: radial-gradient(circle at 33% 28%, #ffffff 0%, #f5985e 38%, #e87536 72%, #bd541b 100%);
+    box-shadow: -4px -4px 10px rgba(255, 255, 255, 0.8), 5px 7px 12px rgba(189, 84, 27, 0.45), inset 2px 2px 4px rgba(255, 255, 255, 0.6);
+  }
+  .clay-sphere-blue {
+    background: radial-gradient(circle at 33% 28%, #f2f6fc 0%, #a9b9d3 45%, #6d87ad 80%, #4d6e9b 100%);
+    box-shadow: -4px -4px 10px rgba(255, 255, 255, 0.8), 4px 6px 12px rgba(35, 61, 99, 0.35), inset 2px 2px 4px rgba(255, 255, 255, 0.6);
+  }
+}
+
+@keyframes orbit-spin {
+  to { transform: rotate(360deg); }
+}
+.orbit-spin-slow {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: orbit-spin 16s linear infinite;
+}
+
+@keyframes msg-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.msg-in {
+  animation: msg-in 340ms var(--ease-out) backwards;
+}
+
+@keyframes typing-bounce {
+  0%, 70%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-4px); }
+}
+.typing-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-powder);
+  box-shadow: var(--shadow-dot);
+  animation: typing-bounce 1.05s ease-in-out infinite;
+}
+
+@keyframes float-y {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.floaty {
+  animation: float-y 6s ease-in-out infinite;
+}
+
+/* Warm thin scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d8ccba transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d8ccba;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--color-canvas);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #c8b9a3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-spin-slow,
+  .msg-in,
+  .typing-dot,
+  .floaty {
+    animation: none !important;
+  }
+}
