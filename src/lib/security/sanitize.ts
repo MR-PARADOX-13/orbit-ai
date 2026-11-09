@@ -1,8 +1,10 @@
 /* Input sanitization for untrusted content (Tavily snippets, web sources).
-   Prevents prompt injection and limits token bloat. */
+   Prevents prompt injection and limits token bloat.
+   Also provides SSRF protection for outbound URL fetching.
+*/
 
 const MAX_SNIPPET_LENGTH = 400;
-const MAX_URL_LENGTH = 400;
+export const MAX_URL_LENGTH = 400;
 const MAX_TITLE_LENGTH = 160;
 
 /** Sanitize a string for safe inclusion in LLM prompts. */
@@ -33,13 +35,59 @@ export function sanitizeTavilySnippet(snippet: string | undefined): string {
   return sanitizeForPrompt(snippet, MAX_SNIPPET_LENGTH);
 }
 
-/** Sanitize URL for safe inclusion. */
+/** Private/reserved IP ranges (RFC 1918, RFC 5735, RFC 6598, etc.) that must
+   never be contacted for outbound fetching. Prevents SSRF attacks. */
+const PRIVATE_IP_PATTERNS: RegExp[] = [
+  /^127\./,           // Loopback
+  /^10\./,            // RFC 1918 private
+  /^192\.168\./,      // RFC 1918 private
+  /^172\.(1[6-9]|2[0-9]|3[0-1])\./,  // RFC 1918 private
+  /^169\.254\./,      // Link-local
+  /^0\.0\.0\.0/,      // This network
+  /^240\./,           // Reserved
+  /^224\./,           // Multicast
+  /^::1$/,            // IPv6 loopback
+  /^fe80:/,           // IPv6 link-local
+  /^fc00:/,           // IPv6 unique local
+  /^::ffff:(127\.)/,  // IPv4-mapped IPv6 loopback
+  /^::ffff:(10\.)/,   // IPv4-mapped IPv6 private
+  /^::ffff:(192\.168\.)/,  // IPv4-mapped IPv6 private
+  /^::ffff:(172\.(1[6-9]|2[0-9]|3[0-1])\.)/,  // IPv4-mapped IPv6 private
+];
+
+/** Check if a hostname resolves to a private/reserved IP address.
+   Does NOT perform DNS resolution — checks the literal string form only.
+   For full SSRF protection, DNS resolution should also be checked at fetch time.
+*/
+export function isPrivateIp(host: string): boolean {
+  const hostLower = host.toLowerCase();
+  return PRIVATE_IP_PATTERNS.some((p) => p.test(hostLower));
+}
+
+/** Check if a URL is safe for outbound fetching.
+   Rejects non-http(s) schemes, private/reserved IPs, and malformed URLs.
+*/
+export function isSafeUrl(url: unknown): boolean {
+  if (typeof url !== "string") return false;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    if (isPrivateIp(u.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Sanitize URL for safe inclusion. Rejects private/reserved IPs (SSRF). */
 export function sanitizeUrl(url: unknown): string {
   if (typeof url !== "string") return "";
   try {
     const u = new URL(url);
     // Only allow http/https
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    // Reject private/reserved IPs (SSRF protection)
+    if (isPrivateIp(u.hostname)) return "";
     // Truncate
     if (u.toString().length > MAX_URL_LENGTH) return u.toString().slice(0, MAX_URL_LENGTH) + "…";
     return u.toString();
