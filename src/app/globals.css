@@ -6,6 +6,7 @@
 
 @theme {
   /* palette */
+  --breakpoint-xs: 400px;
   --color-canvas: #f5f0e6;
   --color-surface: #fbf8f1;
   --color-well: #f1eadc;
@@ -49,7 +50,7 @@
   --shadow-btn-orange: -5px -5px 12px rgba(255, 255, 255, 0.65), 5px 7px 14px rgba(232, 117, 54, 0.38), inset 1px 1px 2px rgba(255, 255, 255, 0.45);
   --shadow-btn-orange-hover: -6px -6px 14px rgba(255, 255, 255, 0.75), 6px 9px 17px rgba(232, 117, 54, 0.48), inset 1px 1px 2px rgba(255, 255, 255, 0.5);
   --shadow-inset: inset 4px 4px 9px #ddd3c5, inset -4px -4px 9px #ffffff;
-  --shadow-inset-focus: inset 5px 5px 10px #d6c9b6, inset -5px -5px 10px #ffffff, 0 0 0 2px var(--color-clay);
+  --shadow-inset-focus: inset 5px 5px 10px #d6c9b6, inset -5px -5px 10px #ffffff, 0 0 0 2px var(--color-navy);
   --shadow-float: 0 10px 24px rgba(120, 102, 78, 0.16), 0 2px 6px rgba(120, 102, 78, 0.08);
   --shadow-dot: -2px -2px 5px rgba(255, 255, 255, 0.9), 2px 3px 5px #d6cab7, inset 1px 1px 2px rgba(255, 255, 255, 0.6);
 
@@ -73,6 +74,21 @@ html {
 :focus-visible {
   outline: 2px solid var(--color-clay);
   outline-offset: 2px;
+}
+
+/* Composer textarea: the well's :focus-within ring is its focus indicator.
+   This un-layered override must stay un-layered — the layered .clay-input
+   rule inside @layer components cannot beat the :focus-visible outline
+   above (un-layered styles win cascade layers regardless of specificity). */
+.clay-well .clay-input:focus-visible {
+  outline: none;
+}
+
+/* The composer keeps a visible focus ring: the Tailwind `shadow-float`
+   utility on the same element is layered, so this un-layered :focus-within
+   rule composes the float shadow with the inset focus ring. */
+.clay-well:focus-within {
+  box-shadow: var(--shadow-inset-focus), var(--shadow-float);
 }
 
 @layer components {
@@ -151,13 +167,11 @@ html {
   }
 
   /* Inset well (composer shell, tiles) */
+  /* Inset well (composer shell, tiles) */
   .clay-inset {
     background: linear-gradient(160deg, #ece3d2 0%, #f3ecdc 100%);
     box-shadow: var(--shadow-inset);
     transition: box-shadow var(--dur) var(--ease-out);
-  }
-  .clay-well:focus-within {
-    box-shadow: var(--shadow-inset-focus);
   }
 
   .clay-input {
@@ -170,10 +184,8 @@ html {
   .clay-input::placeholder {
     color: var(--color-ink-soft);
   }
-  /* Focus is indicated by the well ring (:focus-within), restyled here */
-  .clay-well .clay-input:focus-visible {
-    outline: none;
-  }
+  /* The textarea's own focus outline is removed at the un-layered level above;
+     the composer's :focus-within ring there is the focus indicator. */
 
   /* Message bubbles */
   .bubble-user {
@@ -244,6 +256,60 @@ html {
   animation: float-y 6s ease-in-out infinite;
 }
 
+/* Phase 4 motion layer: entrances reduce to opacity + small offsets; hover
+   lifts to transform only; feedback is immediate (:active) — all transform/
+   opacity cheap properties, no shadow animation. */
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.card-in {
+  animation: card-in 300ms var(--ease-out) backwards;
+}
+
+/* stagger helper: index set inline via --stagger (cap ~5 cards) */
+.card-in { animation-delay: var(--stagger, 0ms); }
+
+/* gentle tile hover: translateY + shadow bump already transition on clay-raised */
+.clay-raised:hover {
+  transform: translateY(-2px);
+}
+
+/* product image micro-zoom inside its media box */
+.tile-media img {
+  transition: transform 240ms var(--ease-out);
+  will-change: transform;
+}
+.clay-raised:hover .tile-media img {
+  transform: scale(1.035);
+}
+
+/* immediate press feedback everywhere */
+.clay-btn:active,
+.clay-icon-btn:active {
+  transform: scale(0.96);
+}
+
+/* skeleton loading cards */
+@keyframes clay-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-well);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: clay-shimmer 1.4s ease-in-out infinite;
+}
+
 /* Warm thin scrollbar */
 * {
   scrollbar-width: thin;
@@ -269,7 +335,19 @@ html {
   .orbit-spin-slow,
   .msg-in,
   .typing-dot,
-  .floaty {
+  .floaty,
+  .card-in,
+  .skeleton::after,
+  .tile-media img {
     animation: none !important;
+    transition: none !important;
+  }
+  .clay-raised:hover,
+  .clay-btn:active,
+  .clay-icon-btn:active {
+    transform: none !important;
+  }
+  .skeleton::after {
+    content: none !important;
   }
 }

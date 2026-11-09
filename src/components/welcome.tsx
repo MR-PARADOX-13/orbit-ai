@@ -5,6 +5,7 @@ import {
   SmartphoneIcon,
   TagIcon,
 } from "@/components/icons";
+import GlowCursor from "@/components/GlowCursor";
 
 function Chip({
   icon,
@@ -37,9 +38,39 @@ const CHIPS: { label: string; icon: ReactNode }[] = [
   { label: "Find value-for-money gadgets", icon: <TagIcon className="h-4.5 w-4.5" /> },
 ];
 
+function WelcomeCursor() {
+  // Read media queries synchronously on first render to avoid cascading updates
+  const isTouch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+  const reducedMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (isTouch || reducedMotion) return null;
+
+  return (
+    <GlowCursor
+      color="#f3c49d"
+      secondaryColor="#e87536"
+      intensity={0.45}
+      trailWidth={1.5}
+      linger={0.6}
+      glow={0.35}
+      hotspot={0.3}
+      followSpeed={0.4}
+      grain={0}
+      clickBurst={false}
+      quality="medium"
+      theme="light"
+      blendMode="normal"
+      maxDevicePixelRatio={2}
+      enabled={true}
+      className="pointer-events-none"
+    />
+  );
+}
+
 export function Welcome({ onPrompt, busy }: { onPrompt: (text: string) => void; busy: boolean }) {
   return (
     <section aria-label="Welcome" className="relative grid min-h-full place-items-center px-5 py-10">
+      <WelcomeCursor />
       <div
         aria-hidden="true"
         className="clay-sphere-orange floaty rounded-full pointer-events-none absolute top-[18%] left-[6%] h-11 w-11 opacity-90 [animation-delay:-2s] sm:top-[24%] sm:left-[10%] sm:h-14 sm:w-14"
@@ -49,7 +80,7 @@ export function Welcome({ onPrompt, busy }: { onPrompt: (text: string) => void; 
         className="clay-sphere-blue floaty rounded-full pointer-events-none absolute bottom-[20%] right-[7%] h-8 w-8 opacity-90 [animation-delay:-4s] sm:bottom-[26%] sm:right-[13%] sm:h-11 sm:w-11"
       />
 
-      <div className="w-full max-w-2xl text-center">
+      <div className="relative z-[1] w-full max-w-2xl text-center">
         <p className="text-xxs font-bold tracking-[0.28em] text-clay-deep uppercase">
           AI shopping companion
         </p>

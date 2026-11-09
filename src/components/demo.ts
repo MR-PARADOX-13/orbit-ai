@@ -1,4 +1,5 @@
 import type { ChatCard } from "@/lib/api-schema";
+import type { Product } from "@/lib/products/schema";
 
 /* Demo cards are the same validated ChatCard the API returns — with isLive:false. */
 export type DemoCard = ChatCard;
@@ -8,6 +9,14 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   card?: DemoCard;
+  /** Ranked web-discovered products (leads), from the validated product schema. */
+  products?: Product[];
+  /** Honest note when the web search found pages but no individual products. */
+  productsNote?: string;
+  /** True when this message is an error and can be retried. */
+  failed?: boolean;
+  /** Actionable refinement hint when search returned only category/listicle pages. */
+  refinementHint?: string | null;
 }
 
 const LAPTOP_CARD: DemoCard = {

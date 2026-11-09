@@ -7,7 +7,8 @@ export type AgentName =
   | "price"
   | "reviews"
   | "ranking"
-  | "evidence";
+  | "evidence"
+  | "specification";
 
 export interface AgentProviderConfig {
   agent: AgentName;
@@ -64,6 +65,7 @@ export function getProviderStatus(): Status {
     reviews: clean(process.env.ORBIT_MODEL_REVIEWS) || defaultModel,
     ranking: clean(process.env.ORBIT_MODEL_RANKING) || defaultModel,
     evidence: clean(process.env.ORBIT_MODEL_EVIDENCE) || defaultModel,
+    specification: clean(process.env.ORBIT_MODEL_SPECIFICATION) || defaultModel,
   };
 
   const diagnostics: ProviderStatus = hasAnyKey

@@ -9,6 +9,7 @@ const fullCard: ChatCard = {
   specs: ["16 GB RAM", "i5-class CPU"],
   alternates: [{ title: "Gaming rig", why: "More GPU power." }],
   isLive: false,
+  imageUrl: null,
 };
 
 describe("standardizeCard", () => {
@@ -32,6 +33,7 @@ describe("standardizeCard", () => {
       specs: [],
       alternates: [],
       isLive: false,
+      imageUrl: null,
     });
   });
 

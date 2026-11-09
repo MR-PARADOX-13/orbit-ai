@@ -1,7 +1,20 @@
 import { PlusIcon } from "@/components/icons";
 import { OrbitMark } from "@/components/orbit-mark";
 
-export function Header({ onNewChat }: { onNewChat: () => void }) {
+interface HeaderAction {
+  onOpen: () => void;
+  badge?: string;
+}
+
+export function Header({
+  onNewChat,
+  prefs,
+  wishlist,
+}: {
+  onNewChat: () => void;
+  prefs?: HeaderAction;
+  wishlist?: HeaderAction;
+}) {
   return (
     <header className="relative z-20 shrink-0 px-4 pt-4 sm:px-6 sm:pt-5">
       <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3">
@@ -14,18 +27,31 @@ export function Header({ onNewChat }: { onNewChat: () => void }) {
               ORBIT <span className="text-clay-deep">AI</span>
             </h1>
             <p className="mt-0.5 hidden text-xs text-ink-soft sm:block">
-              Your intelligent shopping companion
+              Live-web shopping companion · products are unverified leads until a source states otherwise
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2.5">
-          <span
-            title="This UI is a frontend demo — responses are mocked locally"
-            className="hidden items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xxs font-semibold tracking-[0.09em] text-navy uppercase shadow-dot md:flex"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-clay" aria-hidden="true" />
-            Demo · no backend
-          </span>
+          {wishlist ? (
+            <button
+              type="button"
+              onClick={wishlist.onOpen}
+              className="clay-btn hidden rounded-pill px-4 py-2.5 text-sm font-bold sm:flex sm:px-5"
+              aria-label="Open wishlist and price tracker"
+            >
+              Wishlist ♥
+            </button>
+          ) : null}
+          {prefs ? (
+            <button
+              type="button"
+              onClick={prefs.onOpen}
+              className="clay-btn hidden rounded-pill px-4 py-2.5 text-sm font-bold sm:flex sm:px-5"
+              aria-label="Open shopping preferences"
+            >
+              Prefs
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onNewChat}

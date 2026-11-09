@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ChatCard } from "@/lib/api-schema";
 import { CheckIcon } from "@/components/icons";
 
-/* Product glyph: simple line-art device inside a clay tile */
+/* Product glyph: simple line-art device inside a clay tile — fallback when no image */
 function ProductGlyph() {
   return (
     <svg viewBox="0 0 64 64" className="h-12 w-12 sm:h-14 sm:w-14" aria-hidden="true">
@@ -20,6 +20,7 @@ function ProductGlyph() {
 export function ProductCard({ data }: { data: ChatCard }) {
   const [saved, setSaved] = useState(false);
   const demo = !data.isLive;
+  const hasImage = !!data.imageUrl;
 
   return (
     <article
@@ -28,7 +29,18 @@ export function ProductCard({ data }: { data: ChatCard }) {
     >
       <div className="flex gap-4">
         <div className="clay-inset grid h-[104px] w-[104px] shrink-0 place-items-center overflow-hidden rounded-msg sm:h-[112px] sm:w-[112px]">
-          <ProductGlyph />
+          {hasImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={data.imageUrl!}
+              alt={`${data.title} product image`}
+              className="h-full w-full object-cover object-center"
+              loading="lazy"
+              onError={(e) => { e.currentTarget.style.display = "none"; }}
+            />
+          ) : (
+            <ProductGlyph />
+          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -75,7 +87,7 @@ export function ProductCard({ data }: { data: ChatCard }) {
           {saved ? <CheckIcon className="h-4 w-4" strokeWidth={2.5} /> : null}
           {saved ? "Saved for comparison (demo)" : "Compare"}
         </button>
-        <p className="min-w-0 text-xs text-ink-soft">{demo ? "Demo card — not live data" : "Live vendor data"}</p>
+        <p className="min-w-0 text-xs text-ink-soft">{demo ? "Demo card — not live data" : "Web-discovered lead — verify before buying"}</p>
       </div>
     </article>
   );

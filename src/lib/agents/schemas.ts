@@ -77,6 +77,8 @@ export interface AgentBundle {
   reviews?: ReviewSummary;
   ranking?: Ranking;
   evidence?: EvidenceCheck;
+  /** Web-search leads (title/url/snippet) from the single shared live search. */
+  webLeads?: import("@/lib/agents/product-source").ProductListing[];
   runs: AgentRunMeta[];
 }
 

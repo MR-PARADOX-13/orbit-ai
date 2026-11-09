@@ -20,6 +20,8 @@ export interface ChatCard {
   alternates: ChatCardAlternate[];
   /** true only when the price/blurb come from a live product source. */
   isLive: boolean;
+  /** Product image URL from the product's own page (og:image / JSON-LD). */
+  imageUrl?: string | null;
 }
 
 export interface ChatChatMessage {
@@ -87,6 +89,7 @@ export function standardizeCard(raw: unknown): ChatCard | null {
         why: typeof a.why === "string" ? String(a.why).slice(0, 300) : "",
       })),
     isLive: raw.isLive === true,
+    imageUrl: typeof raw.imageUrl === "string" && raw.imageUrl.trim() ? raw.imageUrl.slice(0, 400) : null,
   };
 }
 

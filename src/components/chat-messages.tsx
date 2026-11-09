@@ -1,5 +1,10 @@
+"use client";
+
+import type { CSSProperties } from "react";
 import type { ChatMessage } from "@/components/demo";
+import type { Product } from "@/lib/products/schema";
 import { OrbitMark } from "@/components/orbit-mark";
+import { ProductStrip } from "@/components/product-strip";
 import { ProductCard } from "@/components/product-card";
 import { RichText } from "@/components/rich-text";
 
@@ -20,18 +25,51 @@ function TypingRow() {
       <AssistantAvatar />
       <div
         role="status"
-        aria-label="ORBIT is preparing a demo reply"
+        aria-label="ORBIT replies are being prepared"
         className="bubble-assist flex items-center gap-1.5 rounded-msg px-4 py-3.5"
       >
         <span className="typing-dot" />
         <span className="typing-dot" style={{ animationDelay: "140ms" }} />
         <span className="typing-dot" style={{ animationDelay: "280ms" }} />
       </div>
+      <SkeletonStrip />
     </li>
   );
 }
 
-function MessageRow({ message }: { message: ChatMessage }) {
+/* Skeleton tiles: promise-shaped placeholders while search is live. Reduced
+   motion turns the shimmer off; the grey blocks remain (content, not motion). */
+function SkeletonStrip() {
+  return (
+    <div className="hidden gap-3 sm:grid sm:grid-cols-2" aria-hidden="true">
+      {[0, 1].map((i) => (
+        <div key={i} className="card-in flex flex-col gap-2 rounded-msg bg-surface p-2.5 shadow-raised-sm" style={{ "--stagger": `${140 + i * 120}ms` } as CSSProperties}>
+          <div className="skeleton aspect-[4/3] w-full rounded-chip" />
+          <div className="skeleton h-3.5 w-3/4 rounded-pill" />
+          <div className="skeleton h-3 w-1/2 rounded-pill" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MessageRow({
+  message,
+  selected,
+  onToggleSelected,
+  onSaveProduct,
+  onCheckPrice,
+  onRetry,
+  onRefine,
+}: {
+  message: ChatMessage;
+  selected: string[];
+  onToggleSelected: (id: string) => void;
+  onSaveProduct?: (p: Product) => void;
+  onCheckPrice?: (name: string) => void;
+  onRetry?: () => void;
+  onRefine?: (hint: string) => void;
+}) {
   const user = message.role === "user";
   return (
     <li className={`msg-in flex gap-3 ${user ? "flex-row-reverse" : ""}`}>
@@ -47,6 +85,35 @@ function MessageRow({ message }: { message: ChatMessage }) {
           )}
         </div>
         {message.card && <ProductCard data={message.card} />}
+        {message.products?.length ? (
+          <ProductStrip
+            products={message.products}
+            selected={selected}
+            onToggle={onToggleSelected}
+            onSearch={(name) => onCheckPrice?.(name)}
+            onSave={onSaveProduct}
+          />
+        ) : null}
+        {message.productsNote ? (
+          <p className="max-w-[min(38rem,88%)] rounded-msg bg-well px-4 py-2.5 text-xs leading-snug text-ink-soft" role="note">
+            {message.productsNote}
+          </p>
+        ) : null}
+        {message.refinementHint && onRefine ? (
+          <button
+            type="button"
+            onClick={() => onRefine(message.refinementHint!)}
+            className="clay-btn self-start rounded-pill px-4 py-2 text-sm font-bold"
+            aria-label="Refine search with suggested query"
+          >
+            Refine search
+          </button>
+        ) : null}
+        {message.failed && onRetry ? (
+          <button type="button" onClick={onRetry} className="clay-btn self-start rounded-pill px-4 py-2 text-sm font-bold" aria-label="Retry the previous request">
+            Retry
+          </button>
+        ) : null}
       </div>
     </li>
   );
@@ -55,9 +122,21 @@ function MessageRow({ message }: { message: ChatMessage }) {
 export function ChatMessages({
   messages,
   pending,
+  selected = [],
+  onToggleSelected = () => {},
+  onSaveProduct,
+  onCheckPrice,
+  onRetry,
+  onRefine,
 }: {
   messages: ChatMessage[];
   pending: boolean;
+  selected?: string[];
+  onToggleSelected?: (id: string) => void;
+  onSaveProduct?: (p: Product) => void;
+  onCheckPrice?: (name: string) => void;
+  onRetry?: () => void;
+  onRefine?: (hint: string) => void;
 }) {
   return (
     <ol
@@ -67,7 +146,7 @@ export function ChatMessages({
       className="mx-auto flex w-full max-w-3xl flex-col gap-5"
     >
       {messages.map((m) => (
-        <MessageRow key={m.id} message={m} />
+        <MessageRow key={m.id} message={m} selected={selected} onToggleSelected={onToggleSelected} onSaveProduct={onSaveProduct} onCheckPrice={onCheckPrice} onRetry={onRetry} onRefine={onRefine} />
       ))}
       {pending && <TypingRow />}
       <li aria-hidden="true" className="h-1" />
