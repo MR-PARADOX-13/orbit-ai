@@ -49,6 +49,41 @@ describe("POST /api/price-check", () => {
     expect(json.message).toMatch(/does not state/i);
   });
 
+  it("prefers an individual product page over an editorial page with a price", async () => {
+    getProductSourceMock.mockReturnValue({
+      kind: "tavily",
+      search: async () => [
+        { title: "Samsung - Wikipedia", price: "₹19,999", vendor: "en.wikipedia.org", isLive: true, url: "https://en.wikipedia.org/wiki/Samsung", snippet: "Samsung is a South Korean company", retrievedAt: "T1" },
+        { title: "Samsung Galaxy M35 5G 128 GB", price: "₹16,999", vendor: "flipkart.com", isLive: true, url: "https://www.flipkart.com/samsung-galaxy-m35-5g/p/itm94360d23ec184", snippet: "₹16,999", retrievedAt: "T2" },
+      ],
+    });
+    const res = await POST(reqWith({ query: "Samsung Galaxy M35 5G" }));
+    const json = (await res.json()) as { observation: { price: string; sourceUrl: string } };
+    expect(json.observation.price).toBe("₹16,999");
+    expect(json.observation.sourceUrl).toContain("flipkart.com");
+  });
+
+  it("prefers the manufacturer page over a marketplace listing", async () => {
+    getProductSourceMock.mockReturnValue({
+      kind: "tavily",
+      search: async () => [
+        { title: "Galaxy M35 5G", price: "₹31,999", vendor: "amazon.in", isLive: true, url: "https://www.amazon.in/dp/B0D7Z8FJZ9", snippet: "₹31,999", retrievedAt: "T1" },
+        { title: "Galaxy M35 5G 8GB/128GB", price: "₹16,499", vendor: "samsung.com", isLive: true, url: "https://www.samsung.com/in/smartphones/galaxy-m/galaxy-m35-5g-dark-blue-128gb-sm-m356bdbdins", snippet: "₹16,499", retrievedAt: "T2" },
+      ],
+    });
+    const res = await POST(reqWith({ query: "Samsung Galaxy M35 5G" }));
+    const json = (await res.json()) as { observation: { price: string; sourceUrl: string } };
+    expect(json.observation.price).toBe("₹16,499");
+    expect(json.observation.sourceUrl).toContain("samsung.com");
+  });
+
+  it("asks the provider for an India-market price query", async () => {
+    const search = vi.fn(async () => []);
+    getProductSourceMock.mockReturnValue({ kind: "tavily", search });
+    await POST(reqWith({ query: "Samsung Galaxy M35 5G" }));
+    expect(search).toHaveBeenCalledWith({ q: expect.stringMatching(/Samsung Galaxy M35 5G price India INR/i) });
+  });
+
   it("records a verified observation when the source states one", async () => {
     getProductSourceMock.mockReturnValue({
       kind: "tavily",

@@ -26,7 +26,7 @@ describe("product source gating", () => {
       new Response(
         JSON.stringify({
           shopping_results: [
-            { title: "Lenovo IdeaPad Slim 5", extracted_price: 61990, source: "Flipkart" },
+            { title: "Lenovo IdeaPad Slim 5", extracted_price: 61990, source: "Flipkart", link: "https://www.flipkart.com/lenovo-ideapad-slim-5/p/itm123" },
             { title: "no-price row", source: "Amazon" },
             { title: "acer swift go", extracted_price: 68000, source: "Croma" },
           ],
@@ -39,7 +39,7 @@ describe("product source gating", () => {
     expect(src.kind).toBe("serpapi");
     const rows = await src.search({ q: "laptop 16gb" });
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toEqual({ title: "Lenovo IdeaPad Slim 5", price: "₹61,990", vendor: "Flipkart", isLive: true });
+    expect(rows[0]).toEqual({ title: "Lenovo IdeaPad Slim 5", price: "₹61,990", vendor: "Flipkart", isLive: true, url: "https://www.flipkart.com/lenovo-ideapad-slim-5/p/itm123" });
     vi.unstubAllGlobals();
   });
 });
@@ -60,6 +60,11 @@ describe("tavily product source", () => {
     expect(priceFromSnippet("available at ₹62,990 with 16GB RAM")).toMatch(/^₹/);
     expect(priceFromSnippet("great laptop from Rs 61,500 hospitals")).toMatch(/^₹/);
     expect(priceFromSnippet("no number here")).toBe("Price not verified");
+    // EMI/monthly instalments are not the product price.
+    expect(priceFromSnippet("Apple iPhone 15 ₹299/month EMI")).toBe("Price not verified");
+    expect(priceFromSnippet("EMI from ₹2,999/month, price ₹69,999")).toBe("₹69,999");
+    // Marketplace fees/extras are skipped in favour of the stated price.
+    expect(priceFromSnippet("iPhone 15 | 2,50,205 +₹299 Protect Promise Fee Buy at ₹64,999 Apply offers")).toBe("₹64,999");
   });
 
   it("parses + validates image candidates, rejecting invalid URLs", () => {
@@ -84,7 +89,7 @@ describe("tavily product source", () => {
   });
 
   it("with key configured, returns real URLs/snippets and bounded rows", async () => {
-    const fakeFetch = vi.fn(async () =>
+    const fakePostJson = vi.fn(async () =>
       new Response(
         JSON.stringify({
           results: [
@@ -100,7 +105,7 @@ describe("tavily product source", () => {
         { status: 200 },
       ),
     );
-    vi.stubGlobal("fetch", fakeFetch);
+    vi.stubGlobal("postJsonIPv4", fakePostJson);
     try {
       const src = getProductSource({ PRODUCT_DATA_SOURCE: "tavily", TAVILY_API_KEY: "test-only" });
       expect(src.kind).toBe("tavily");
@@ -117,11 +122,13 @@ describe("tavily product source", () => {
       expect(typeof rows[0].retrievedAt).toBe("string");
       expect(rows[1].price).toBe("Price not verified");
       // one bounded request, bearer auth, no key in URL
-      const [url, init] = fakeFetch.mock.calls[0] as unknown as [string, RequestInit];
+      const call = fakePostJson.mock.calls[0] as unknown as [string, { query: string; max_results: number }, Record<string, string>];
+      const [url, body] = call;
       expect(url).toBe("https://api.tavily.com/search");
-      const body = JSON.parse(String(init.body)) as { query: string; max_results: number };
       expect(body.max_results).toBe(5);
       expect(body.query).toContain("India");
+      const headers = call[2];
+      expect(headers.Authorization).toContain("Bearer");
       expect(url).not.toContain("test-only");
     } finally {
       vi.unstubAllGlobals();
@@ -130,7 +137,7 @@ describe("tavily product source", () => {
 
   it("maps HTTP 401 and 429 to explicit errors", async () => {
     for (const status of [401, 429]) {
-      vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status })));
+      vi.stubGlobal("postJsonIPv4", vi.fn(async () => new Response("{}", { status })));
       try {
         const src = getProductSource({ PRODUCT_DATA_SOURCE: "tavily", TAVILY_API_KEY: "test-only" });
         await expect(src.search({ q: "laptop" })).rejects.toThrow(/tavily/);
@@ -141,7 +148,7 @@ describe("tavily product source", () => {
   });
 
   it("handles empty / malformed bodies without crashing", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    vi.stubGlobal("postJsonIPv4", vi.fn(async () => new Response("{}", { status: 200 })));
     try {
       const src = getProductSource({ PRODUCT_DATA_SOURCE: "tavily", TAVILY_API_KEY: "test-only" });
       expect(await src.search({ q: "laptop" })).toEqual([]);
@@ -215,9 +222,8 @@ describe("retailer-specific queries", () => {
   });
 
   it("searchRetailers runs multiple queries with bounded concurrency", async () => {
-    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
-      const body = init && (init.body as string);
-      const q = body ? JSON.parse(body).query : "unknown";
+    const postMock = vi.fn(async (_url: string, body: unknown, _headers: Record<string, string>, _signal?: AbortSignal) => {
+      const q = body && typeof body === "object" ? String((body as { query?: string }).query ?? "") : "unknown";
       return new Response(
         JSON.stringify({
           results: [
@@ -227,22 +233,21 @@ describe("retailer-specific queries", () => {
         { status: 200 },
       );
     });
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("postJsonIPv4", postMock);
     try {
       const src = getProductSource({ PRODUCT_DATA_SOURCE: "tavily", TAVILY_API_KEY: "test-only" });
       const results = await searchRetailers(src, ["query1", "query2"]);
       expect(results).toHaveLength(2);
       // Both queries should have been called
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(postMock).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
   it("searchRetailers handles individual query failures gracefully", async () => {
-    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
-      const body = init && (init.body as string);
-      const q = body ? JSON.parse(body).query : "unknown";
+    const postMock = vi.fn(async (_url: string, body: unknown, _headers: Record<string, string>, _signal?: AbortSignal) => {
+      const q = body && typeof body === "object" ? String((body as { query?: string }).query ?? "") : "unknown";
       if (q.includes("fail")) {
         throw new Error("tavily error");
       }
@@ -255,7 +260,7 @@ describe("retailer-specific queries", () => {
         { status: 200 },
       );
     });
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("postJsonIPv4", postMock);
     try {
       const src = getProductSource({ PRODUCT_DATA_SOURCE: "tavily", TAVILY_API_KEY: "test-only" });
       const results = await searchRetailers(src, ["ok", "fail"]);
@@ -273,3 +278,66 @@ describe("retailer-specific queries", () => {
   });
 });
 
+
+describe("google custom search product source", () => {
+  const env = {
+    PRODUCT_DATA_SOURCE: "googlecse",
+    GOOGLE_API_KEY: "test-google-key",
+    GOOGLE_CSE_ID: "test-cx",
+  };
+
+  it("is env-gated on both the search engine id and key", () => {
+    expect(getProductSource({ PRODUCT_DATA_SOURCE: "googlecse", GOOGLE_API_KEY: "k" }).kind).toBe("none");
+    expect(getProductSource({ PRODUCT_DATA_SOURCE: "googlecse", GOOGLE_CSE_ID: "cx" }).kind).toBe("none");
+    expect(getProductSource(env).kind).toBe("googlecse");
+  });
+
+  it("returns real product-page links with INR offer prices and images", async () => {
+    const fakeFetch = vi.fn(async (_url: string) =>
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              title: "Sony WH-1000XM5 Wireless Headphones",
+              link: "https://www.flipkart.com/sony-wh-1000xm5/p/itm123",
+              snippet: "Buy at ₹26,990 with bank offer",
+              pagemap: {
+                offer: [{ price: "26990.00", pricecurrency: "INR" }],
+                cse_image: [{ src: "https://rukminim2.flixcart.com/image/headphones.jpg" }],
+              },
+            },
+            {
+              title: "Sony WH-1000XM5 review",
+              link: "https://www.91mobiles.com/sony-wh-1000xm5-price-in-india",
+              snippet: "Price ₹27,490 in India",
+            },
+            { title: "row without a link" },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fakeFetch);
+    const rows = await getProductSource(env).search({ q: "Sony WH-1000XM5", budget: "under ₹30,000" });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      title: "Sony WH-1000XM5 Wireless Headphones",
+      url: "https://www.flipkart.com/sony-wh-1000xm5/p/itm123",
+      price: "₹26,990",
+      vendor: "flipkart.com",
+      isLive: true,
+      imageUrl: "https://rukminim2.flixcart.com/image/headphones.jpg",
+    });
+    expect(rows[1]?.url).toContain("91mobiles.com");
+    expect(rows[1]?.price).toBe("₹27,490");
+    const calledUrl = String(fakeFetch.mock.calls[0]?.[0] ?? "");
+    expect(calledUrl).toContain("customsearch/v1");
+    expect(calledUrl).toContain("cx=test-cx");
+  });
+
+  it("rejects provider errors without inventing rows", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 403 })));
+    await expect(getProductSource(env).search({ q: "earbuds" })).rejects.toThrow(/auth\/config rejected/);
+    vi.unstubAllGlobals();
+  });
+});

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { Product } from "@/lib/products/schema";
+import type { SourceRef } from "@/components/demo";
 
 /* Web-discovered product cards: every card is a LIVE search lead with real
    source metadata. Unverified fields are labelled, never invented — only
@@ -10,12 +11,15 @@ import type { Product } from "@/lib/products/schema";
 
 export function ProductStrip({
   products,
+  sources,
   selected,
   onToggle,
   onSearch,
   onSave,
 }: {
   products: Product[];
+  /** Retrieval sources returned alongside the products (matched per card). */
+  sources?: SourceRef[];
   selected: string[];
   onToggle: (id: string) => void;
   onSearch: (query: string) => void;
@@ -37,6 +41,7 @@ export function ProductStrip({
             product={p}
             index={i}
             checked={selected.includes(p.id)}
+            source={matchSource(p, sources)}
             onToggle={onToggle}
             onSearch={onSearch}
             onSave={onSave}
@@ -105,6 +110,7 @@ function ProductCardTile({
   product,
   index,
   checked,
+  source,
   onToggle,
   onSearch,
   onSave,
@@ -112,6 +118,7 @@ function ProductCardTile({
   product: Product;
   index: number;
   checked: boolean;
+  source: SourceRef | null;
   onToggle: (id: string) => void;
   onSearch: (q: string) => void;
   onSave?: (p: Product) => void;
@@ -126,14 +133,18 @@ function ProductCardTile({
       <div className="tile-media">
         <ProductImage src={src} alt={retailer ? `${product.name} — image from ${retailer}` : product.name} name={product.name} />
       </div>
-      <a
-        href={product.productUrl ?? "#"}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="line-clamp-2 min-w-0 text-sm font-bold leading-snug text-navy underline-offset-2 hover:underline"
-      >
-        {product.name}
-      </a>
+      {product.productUrl ? (
+        <a
+          href={product.productUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="line-clamp-2 min-w-0 text-sm font-bold leading-snug text-navy underline-offset-2 hover:underline"
+        >
+          {product.name}
+        </a>
+      ) : (
+        <span className="line-clamp-2 min-w-0 text-sm font-bold leading-snug text-navy">{product.name}</span>
+      )}
       <p className="min-w-0 truncate text-xxs text-ink-soft">
         {retailer ?? "source unknown"} · {new Date(product.retrievedAt).toLocaleDateString("en-IN")}
       </p>
@@ -155,6 +166,7 @@ function ProductCardTile({
           Sources disagree: {product.priceConflicts.join(" · ")}
         </p>
       ) : null}
+      <Evidence product={product} source={source} />
       <div className="mt-auto flex items-center justify-between gap-1.5">
         {product.productUrl ? (
           <a
@@ -190,6 +202,59 @@ function ProductCardTile({
         </button>
       </div>
     </li>
+  );
+}
+
+/** Newest retrieval source that backs this card (URL first, then title). */
+function matchSource(product: Product, sources?: SourceRef[]): SourceRef | null {
+  if (!sources?.length) return null;
+  const urls = [product.productUrl, product.sourceUrl].filter((u): u is string => !!u);
+  const byUrl = sources.find((s) => s.url && urls.includes(s.url));
+  if (byUrl) return byUrl;
+  const name = product.name.trim().toLowerCase();
+  return sources.find((s) => s.title.trim().toLowerCase() === name) ?? null;
+}
+
+function Evidence({ product, source }: { product: Product; source: SourceRef | null }) {
+  const link = source?.url || product.sourceUrl || product.productUrl || null;
+  const retrieved = source?.retrievedAt ?? product.retrievedAt;
+  const priceNote =
+    product.price !== null
+      ? product.priceVeracity === "verified"
+        ? `${product.price} (source-stated)`
+        : `${product.price} (snapshot, not re-checked)`
+      : "Not stated by the source";
+  return (
+    <details className="min-w-0 rounded-chip bg-well px-2 py-1 text-xxs leading-snug text-ink-soft">
+      <summary className="cursor-pointer font-bold">Evidence</summary>
+      <dl className="mt-1 flex flex-col gap-0.5">
+        <div className="flex gap-1">
+          <dt className="font-semibold">Source:</dt>
+          <dd className="min-w-0 truncate">
+            {link ? (
+              <a href={link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                {hostOf(link) ?? link}
+              </a>
+            ) : (
+              "Curated catalogue snapshot — no live page"
+            )}
+          </dd>
+        </div>
+        <div className="flex gap-1">
+          <dt className="font-semibold">Retrieved:</dt>
+          <dd>{retrieved ? new Date(retrieved).toLocaleDateString("en-IN") : "unknown"}</dd>
+        </div>
+        <div className="flex gap-1">
+          <dt className="font-semibold">Price:</dt>
+          <dd>{priceNote}</dd>
+        </div>
+        <div className="flex gap-1">
+          <dt className="font-semibold">Availability:</dt>
+          <dd>{product.availability ?? "not stated"}</dd>
+        </div>
+      </dl>
+      {source?.snippet ? <p className="mt-1 line-clamp-3 opacity-90">{source.snippet}</p> : null}
+    </details>
   );
 }
 

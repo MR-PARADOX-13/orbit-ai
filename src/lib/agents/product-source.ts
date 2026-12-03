@@ -7,11 +7,11 @@
    the source snippet explicitly states one — otherwise the row carries
    "Price not verified". Callers must treat snippets as leads, not truth. */
 
+import https from "https";
 import { cachedTavilySearch } from "@/lib/security/cache";
 import { sanitizeTavilySnippet, sanitizeTitle, sanitizeUrl } from "@/lib/security/sanitize";
 import { gate } from "@/lib/agents/concurrency";
 import type { Discovery } from "@/lib/agents/schemas";
-import { isIndividualProductPage } from "@/lib/products/schema";
 
 export interface ProductQuery {
   q: string;
@@ -38,7 +38,7 @@ export interface ProductListing {
 export const UNVERIFIED_PRICE = "Price not verified";
 
 export interface ProductSource {
-  kind: "none" | "serpapi" | "tavily";
+  kind: "none" | "serpapi" | "tavily" | "googlecse";
   reason?: string;
   search(query: ProductQuery, signal?: AbortSignal): Promise<ProductListing[]>;
 }
@@ -71,18 +71,93 @@ function serpapi(key: string): ProductSource {
         throw new Error(`serpapi: HTTP ${res.status}`);
       }
       const data = (await res.json()) as {
-        shopping_results?: { title?: string; extracted_price?: number; source?: string }[];
+        shopping_results?: {
+          title?: string;
+          extracted_price?: number;
+          source?: string;
+          link?: string;
+          product_link?: string;
+        }[];
       };
       const rows = data.shopping_results ?? [];
       return rows
         .filter((r) => typeof r.title === "string" && typeof r.extracted_price === "number")
         .slice(0, 5)
-        .map((r) => ({
-          title: String(r.title).slice(0, 160),
-          price: `₹${(r.extracted_price as number).toLocaleString("en-IN")}`,
-          vendor: typeof r.source === "string" ? String(r.source).slice(0, 60) : "",
-          isLive: true,
-        }));
+        .map((r) => {
+          const url = sanitizeUrl(String(r.product_link ?? r.link ?? ""));
+          return {
+            title: String(r.title).slice(0, 160),
+            price: `₹${(r.extracted_price as number).toLocaleString("en-IN")}`,
+            vendor: typeof r.source === "string" ? String(r.source).slice(0, 60) : "",
+            isLive: true,
+            ...(url ? { url } : {}),
+          };
+        });
+    },
+  };
+}
+
+/* ── Google Custom Search JSON API ────────────────────────────────────────
+   Returns web results (title, link, snippet, pagemap offer/image) with real
+   product-page links. Env: GOOGLE_CSE_ID plus GOOGLE_CSE_KEY or GOOGLE_API_KEY. */
+const CSE_ENDPOINT = "https://www.googleapis.com/customsearch/v1";
+
+interface CseItem {
+  title?: string;
+  link?: string;
+  snippet?: string;
+  pagemap?: {
+    offer?: Array<{ price?: string; pricecurrency?: string }>;
+    cse_image?: Array<{ src?: string }>;
+  };
+}
+
+function googleCse(key: string, cx: string): ProductSource {
+  return {
+    kind: "googlecse",
+    async search(query, signal) {
+      const q = [query.q.trim(), query.budget?.trim(), "price India buy"].filter(Boolean).join(" ").slice(0, 380);
+      const params = new URLSearchParams({
+        key,
+        cx,
+        q,
+        num: "10",
+        gl: "in",
+        hl: "en",
+      });
+      const res = await fetch(`${CSE_ENDPOINT}?${params}`, { signal });
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        throw new Error(`googlecse: auth/config rejected (HTTP ${res.status}) — check GOOGLE_CSE_ID and key`);
+      }
+      if (res.status === 429) throw new Error("googlecse: rate limited (HTTP 429)");
+      if (!res.ok) throw new Error(`googlecse: HTTP ${res.status}`);
+      const data = (await res.json()) as { items?: CseItem[] };
+      const retrievedAt = new Date().toISOString();
+      return (data.items ?? [])
+        .filter((r) => typeof r.title === "string" && typeof r.link === "string")
+        .slice(0, 10)
+        .map((r) => {
+          const url = sanitizeUrl(String(r.link));
+          const rawSnippet = typeof r.snippet === "string" ? r.snippet.slice(0, 400) : "";
+          const offer = r.pagemap?.offer?.[0];
+          const offerCurrency = (offer?.pricecurrency ?? "").toUpperCase();
+          const offerNumber = offer?.price ? Number(String(offer.price).replace(/[^\d.]/g, "")) : NaN;
+          const price =
+            offerCurrency === "INR" && Number.isFinite(offerNumber) && offerNumber > 0
+              ? `₹${offerNumber.toLocaleString("en-IN")}`
+              : priceFromSnippet(rawSnippet);
+          const image = sanitizeUrl(String(r.pagemap?.cse_image?.[0]?.src ?? ""));
+          return {
+            title: sanitizeTitle(String(r.title)),
+            price,
+            vendor: url ? vendorFromUrl(url) : "",
+            isLive: true,
+            ...(url ? { url } : {}),
+            snippet: sanitizeTavilySnippet(rawSnippet),
+            retrievedAt,
+            ...(image ? { imageUrl: image } : {}),
+          };
+        });
     },
   };
 }
@@ -109,8 +184,17 @@ export function priceFromSnippet(snippet: string): string {
     /(?:price|at|@)\s*(?:₹|Rs\.?|INR)?\s*[\d][\d,]*(?:\.\d{1,2})?/i,  // price ₹59,999
   ];
   for (const pat of patterns) {
-    const m = snippet.match(pat);
-    if (m) {
+    const re = new RegExp(pat.source, pat.flags.includes("g") ? pat.flags : `${pat.flags}g`);
+    for (const m of snippet.matchAll(re)) {
+      const idx = m.index ?? 0;
+      const before = snippet.slice(Math.max(0, idx - 16), idx);
+      const after = snippet.slice(idx + m[0].length, idx + m[0].length + 40);
+      // Instalments and add-on fees are not the product price: "EMI ₹299",
+      // "₹299/month", "₹299 Protect Promise Fee", "₹2,999 x 3m".
+      if (
+        /\bemi\b/i.test(before) ||
+        /(fee|per\s*month|\/\s*mo(nth)?|monthly|x\s*\d+\s*m\b|exchange|cashback|delivery|shipping)/i.test(after)
+      ) continue;
       const digits = (m[0].match(/[\d][\d,]*(?:\.\d{1,2})?/) ?? [""])[0];
       if (digits) return `₹${digits}`;
     }
@@ -126,6 +210,85 @@ function vendorFromUrl(url: string): string {
   }
 }
 
+/* ─── IPv4-forced HTTPS POST ──────────────────────────────────────────
+   Node's undici fetch tries IPv6 (NAT64 64:ff9b::/96) first and does
+   not fall back to IPv4 when those addresses are unreachable, even
+   though curl and https.request(family: 4) succeed. api.tavily.com
+   returns IPv6 NAT64 addresses in this environment, so outbound Tavily
+   calls time out. Force IPv4 for the Tavily POST only. TLS verification
+   is unchanged and no credentials are logged.
+*/
+export async function postJsonIPv4(
+  url: string,
+  body: unknown,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    let settled = false;
+    const finish = () => {
+    settled = true;
+    signal?.removeEventListener("abort", onAbort);
+  };
+
+  function onAbort() {
+    if (!settled) {
+      finish();
+      req.destroy(new Error("aborted"));
+    }
+  }
+
+  if (signal) {
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort);
+  }
+
+  const req = https.request(
+      {
+        hostname: u.hostname,
+        port: u.port || 443,
+        path: u.pathname + u.search,
+        method: "POST",
+        family: 4,
+        timeout: TAVILY_TIMEOUT_MS,
+        headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          finish();
+          resolve(
+            new Response(Buffer.concat(chunks), {
+              status: res.statusCode ?? 200,
+              headers: res.headers as unknown as Record<string, string>,
+            }),
+          );
+        });
+      },
+    );
+    req.on("error", (e: Error) => {
+      finish();
+      reject(e);
+    });
+    req.on("timeout", () => {
+      finish();
+      req.destroy(new Error("request timed out"));
+    });
+    req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+
+// Expose as a global so tests can stub it with vi.stubGlobal (same pattern
+// as the built-in `fetch`). Module calls route through globalThis.
+(globalThis as unknown as { postJsonIPv4?: typeof postJsonIPv4 }).postJsonIPv4 =
+  postJsonIPv4;
+
 function tavily(key: string): ProductSource {
   return {
     kind: "tavily",
@@ -134,19 +297,19 @@ function tavily(key: string): ProductSource {
       return cachedTavilySearch(query, async () => {
         const timeout = AbortSignal.timeout(TAVILY_TIMEOUT_MS);
         const merged = (signal && abortAny([signal, timeout])) ?? timeout;
-        const res = await fetch(TAVILY_ENDPOINT, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const res = await (globalThis as unknown as { postJsonIPv4: typeof postJsonIPv4 }).postJsonIPv4(
+          TAVILY_ENDPOINT,
+          {
             query: tavilyQuery(query),
             topic: "general",
             search_depth: "basic",
             max_results: TAVILY_MAX_RESULTS,
             include_answer: false,
             include_images: true,
-          }),
-          signal: merged,
-        });
+          },
+          { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          merged,
+        );
         if (res.status === 401 || res.status === 403) throw new Error(`tavily: auth rejected (HTTP ${res.status})`);
         if (res.status === 429) throw new Error("tavily: rate limited (HTTP 429)");
         if (!res.ok) throw new Error(`tavily: HTTP ${res.status}`);
@@ -308,7 +471,14 @@ export async function searchRetailers(
 export function getProductSource(env: Record<string, string | undefined> = process.env): ProductSource {
   const kind = (env.PRODUCT_DATA_SOURCE ?? "").toLowerCase();
   const serpKey = env.SERPAPI_API_KEY ?? env.SERP_API_KEY;
+  const cseKey =
+    env.GOOGLE_CSE_KEY ?? env.GOOGLE_CSE_API_KEY ?? env.GOOGLE_API_KEY ?? env.GOOGLE_SEARCH_API_KEY;
+  const cseId = env.GOOGLE_CSE_ID ?? env.GOOGLE_CSE_CX ?? env.GOOGLE_SEARCH_ENGINE_ID;
   if (kind === "serpapi" && serpKey) return serpapi(serpKey);
+  if ((kind === "googlecse" || kind === "google_cse") && cseKey && cseId) return googleCse(cseKey, cseId);
+  if (kind === "googlecse" || kind === "google_cse") {
+    return none("googlecse: GOOGLE_CSE_ID and GOOGLE_API_KEY (or GOOGLE_CSE_KEY) are required");
+  }
   if (kind === "tavily") {
     const key = env.TAVILY_API_KEY;
     return key ? tavily(key) : none("tavily: TAVILY_API_KEY is not set — live web search disabled, heuristic mode only");

@@ -22,7 +22,7 @@ export interface SourceReference {
 
 /** Grounding metadata describing what a provider retrieved and from where. */
 export interface GroundingInfo {
-  provider: "none" | "gemini" | "tavily" | "curated";
+  provider: "none" | "gemini" | "tavily" | "serpapi" | "googlecse" | "curated";
   searchQueries: string[];
   sources: SourceReference[];
   retrievedAt: string;
@@ -37,7 +37,7 @@ export interface DiscoveryResult {
 
 /** Capability of a discovery provider. */
 export interface DiscoveryProvider {
-  kind: "none" | "gemini" | "tavily" | "curated";
+  kind: "none" | "gemini" | "tavily" | "serpapi" | "googlecse" | "curated";
   /** Human-readable reason when kind === "none" (e.g. "API key not set"). */
   reason?: string;
   search(query: ProductQuery, signal?: AbortSignal): Promise<DiscoveryResult>;

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "eval": "vitest run src/eval",
     "test:watch": "vitest"
   },
   "dependencies": {

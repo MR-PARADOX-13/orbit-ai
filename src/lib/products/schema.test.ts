@@ -29,6 +29,13 @@ describe("product schema", () => {
     expect(Array.isArray(p.specs)).toBe(true);
   });
 
+  it("curated snapshot prices are never labelled verified", () => {
+    const p = normalizeProduct({ ...base, price: "₹9,245", vendor: "Manufacturer page / retailer listing" }, "curated");
+    expect(p.price).toBe("₹9,245");
+    expect(p.priceVeracity).toBe("unverified");
+    expect(p.lastVerifiedAt).toBeNull();
+  });
+
   it("unverified price from a lead stays unverified and null", () => {
     const p = normalizeProduct({ ...base, price: "Price not verified", snippet: "no numbers" });
     expect(p.price).toBeNull();
@@ -130,6 +137,14 @@ describe("product schema", () => {
     // real individual product pages are cards (with or without price)
     expect(isIndividualProductPage("https://www.flipkart.com/sony-wh-1000xm5/p/itmb7d860129eb21", "Sony WH-1000XM5 Wireless Headphones", true)).toBe(true);
     expect(isIndividualProductPage("https://www.amazon.in/dp/B09HT9G4BR", "Sony WH-1000XM5 Wireless Headphones", false)).toBe(true);
+    expect(isIndividualProductPage("https://www.samsung.com/in/smartphones/galaxy-m/galaxy-m35-5g-dark-blue-128gb-sm-m356bdbdins", "Galaxy M35 5G 8GB/128GB (Dark Blue)", true)).toBe(true);
+    // marketplace service / store / search pages are NOT products even when priced
+    expect(isIndividualProductPage("https://www.amazon.in/amazonprime", "Amazon.in: Amazon Prime - Shopping Plans starting ₹399/year", true)).toBe(false);
+    expect(isIndividualProductPage("https://www.flipkart.com/laptops-store", "Laptop - BBD Deals from ₹20,990*", true)).toBe(false);
+    expect(isIndividualProductPage("https://www.flipkart.com/q/gaming-laptop-under-60000", "Gaming Laptops Under 60000 - Buy Online", true)).toBe(false);
+    expect(isIndividualProductPage("https://www.flipkart.com/laptops/~laptops-under-rs60000/pr", "Online Shopping India", true)).toBe(false);
+    // editorial "under ₹N" pages are not products even without a listicle word
+    expect(isIndividualProductPage("https://www.asus.com/in/content/laptops-under-60000-level-your-productivity-with-budget-options", "Laptops Under 60000 Online for Daily Use in India", true)).toBe(false);
     // no URL: only an explicit price makes it card-worthy
     expect(isIndividualProductPage(null, "Some product", false)).toBe(false);
     expect(isIndividualProductPage(null, "Some product", true)).toBe(true);

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getProductSource } from "@/lib/agents/product-source";
+import { isIndividualProductPage } from "@/lib/products/schema";
+import { classifySource, SOURCE_TIER_RANK } from "@/lib/products/product-identity";
 import { getCachedPrice, setCachedPrice, type PricePoint } from "@/lib/products/price-cache";
 
 interface PriceCheckBody {
@@ -48,19 +50,31 @@ export async function POST(req: Request) {
   }
 
   try {
-    const rows = await src.search({ q: query });
+    const rows = await src.search({ q: `${query} price India INR buy`.slice(0, 300) });
     if (!rows.length) {
       return NextResponse.json(
         { checked: false, message: "No price information found for that product right now.", observations: [] },
         { status: 200 },
       );
     }
-    // Best-obserable row wins: prefer an explicitly priced snippet, then recency.
-    const priced = rows.find((r) => r.price !== "Price not verified") ?? rows[0];
+    // A product page with a stated price beats an editorial snippet with one.
+    const hasPrice = (r: (typeof rows)[number]) => r.price !== "Price not verified";
+    const isProduct = (r: (typeof rows)[number]) =>
+      isIndividualProductPage(r.url ?? null, r.title, hasPrice(r));
+    const tier = (r: (typeof rows)[number]) => SOURCE_TIER_RANK[classifySource(r.url ?? null)];
+    const ranked = [...rows].sort(
+      (a, b) =>
+        tier(b) - tier(a) ||
+        Number(isProduct(b) && hasPrice(b)) - Number(isProduct(a) && hasPrice(a)),
+    );
+    const priced =
+      ranked.find((r) => isProduct(r) && hasPrice(r)) ??
+      ranked.find(hasPrice) ??
+      ranked[0];
     const point: PricePoint = {
       observedAt: priced.retrievedAt ?? new Date().toISOString(),
-      price: priced.price === "Price not verified" ? null : priced.price,
-      veracity: priced.price === "Price not verified" ? ("unverified" as const) : ("verified" as const),
+      price: hasPrice(priced) ? priced.price : null,
+      veracity: hasPrice(priced) && isProduct(priced) ? ("verified" as const) : ("unverified" as const),
       sourceUrl: priced.url ?? null,
     };
     setCachedPrice(query, point);

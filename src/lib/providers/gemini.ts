@@ -14,7 +14,7 @@ import {
   GroundingInfo,
   emptyResult,
 } from "@/lib/providers";
-import { priceFromSnippet } from "@/lib/agents/product-source";
+import { priceFromSnippet, UNVERIFIED_PRICE } from "@/lib/agents/product-source";
 import { sanitizeTitle, sanitizeUrl } from "@/lib/security/sanitize";
 
 /** Environment-gated Gemini provider. */
@@ -25,18 +25,20 @@ export class GeminiProvider implements DiscoveryProvider {
   private model: string;
 
   constructor(env: Record<string, string | undefined> = process.env) {
-    const key = env.GEMINI_API_KEY;
+    // Google AI Studio keys are commonly exported as GOOGLE_API_KEY.
+    const key = env.GEMINI_API_KEY ?? env.GOOGLE_API_KEY ?? env.GOOGLE_GENAI_API_KEY;
     const model = (env.GEMINI_MODEL ?? "gemini-2.5-flash").trim() || "gemini-2.5-flash";
     this.model = model;
     this.client = null;
 
     if (!key || key.length === 0) {
       this.kind = "none";
-      this.reason = "GEMINI_API_KEY is not set — Gemini discovery disabled";
+      this.reason = "GEMINI_API_KEY (or GOOGLE_API_KEY) is not set — Gemini discovery disabled";
       return;
     }
     try {
-      this.client = new GoogleGenAI({ apiKey: key });
+      // Google Search grounding is only exposed on v1beta (the SDK default is v1).
+      this.client = new GoogleGenAI({ apiKey: key, apiVersion: "v1beta" });
       this.kind = "gemini";
     } catch {
       this.kind = "none";
@@ -53,15 +55,15 @@ export class GeminiProvider implements DiscoveryProvider {
     const prompt = this.buildPrompt(query);
 
     try {
-      const response = await this.client.models.generateContent({
-        model: this.model,
-        contents: prompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          temperature: 0.3,
-          maxOutputTokens: 2048,
-        },
-      });
+      // Free-tier capacity spikes return 503/429; one short retry absorbs them.
+      let response;
+      try {
+        response = await this.generate(prompt);
+      } catch (err) {
+        if (!this.transient(err)) throw err;
+        await new Promise((r) => setTimeout(r, 1000));
+        response = await this.generate(prompt);
+      }
 
       return this.parseResponse(response);
     } catch (err) {
@@ -79,6 +81,24 @@ export class GeminiProvider implements DiscoveryProvider {
     }
   }
 
+  private generate(prompt: string) {
+    if (!this.client) throw new Error("Gemini client unavailable");
+    return this.client.models.generateContent({
+      model: this.model,
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+        temperature: 0.3,
+        maxOutputTokens: 2048,
+      },
+    });
+  }
+
+  private transient(err: unknown): boolean {
+    const message = err instanceof Error ? err.message : String(err);
+    return /503|UNAVAILABLE|429|rate.?limit|high demand|fetch failed|network|timeout/i.test(message);
+  }
+
   private buildPrompt(query: ProductQuery): string {
     const parts = [
       `Research products matching: "${query.q}".`,
@@ -86,8 +106,10 @@ export class GeminiProvider implements DiscoveryProvider {
       "India market context. Focus on genuine products, official manufacturer pages, retailer listings, and independent reviews.",
       "",
       "Return product candidates found via Google Search grounding. For each product,",
-      "mention the brand, model, key specifications, and any price explicitly stated by a source.",
-      "Do not invent prices. If no price is stated, say so.",
+      "use one line in this exact format:",
+      "**Brand Model** — ₹price — [Buy](direct product-page URL)",
+      "Use only a price explicitly stated by a source; omit the price if none is stated.",
+      "The link must be a direct retailer/manufacturer product page, not a category or review page.",
       "",
       "Ground every claim in search results. Cite sources by name.",
     ].filter(Boolean).join("\n");
@@ -168,9 +190,48 @@ export class GeminiProvider implements DiscoveryProvider {
     const products: ProductListing[] = [];
     const seenTitles = new Set<string>();
 
-    // Simple heuristic: split text into lines and look for product-like mentions.
-    // Each grounding source can anchor a product candidate.
     const lines = text.split(/\n+/);
+
+    // Preferred path: markdown product links in the answer give real product
+    // URLs. Track the nearest bold product name and price for link-only lines
+    // (e.g. "Croma: [url](url)").
+    let currentName = "";
+    let currentPrice = "";
+    const seenUrls = new Set<string>();
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const bold = trimmed.match(/\*\*([^*]{3,120})\*\*/);
+      const linePrice = priceFromSnippet(trimmed);
+      if (bold) {
+        const name = bold[1].replace(/^\d+[.)]\s*/, "").replace(/[—-]+\s*$/, "").trim();
+        if (name && !/^https?:\/\//i.test(name)) currentName = name;
+        if (linePrice !== UNVERIFIED_PRICE) currentPrice = linePrice;
+      } else if (linePrice !== UNVERIFIED_PRICE) {
+        currentPrice = linePrice;
+      }
+      for (const m of trimmed.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) {
+        const url = sanitizeUrl(m[2] ?? "");
+        if (!url || seenUrls.has(url)) continue;
+        const linkText = sanitizeTitle(m[1] ?? "");
+        const title = currentName || (/^https?:\/\//i.test(linkText) ? "" : linkText);
+        if (!title || title.length < 3) continue;
+        seenUrls.add(url);
+        products.push({
+          title: sanitizeTitle(title),
+          price: currentPrice || UNVERIFIED_PRICE,
+          vendor: new URL(url).hostname.replace(/^www\./, ""),
+          isLive: true,
+          url,
+          snippet: sanitizeTitle(trimmed.slice(0, 400)),
+          retrievedAt: new Date().toISOString(),
+          imageUrl: undefined,
+        });
+      }
+    }
+    if (products.length) return products.slice(0, 8);
+
+    // Fallback: line-anchored candidates when the answer has no markdown links.
     let sourceIndex = 0;
 
     for (const line of lines) {

@@ -46,6 +46,8 @@ Copy `.env.example` to `.env.local` (server side, never commit):
 - `OPENAI_API_KEY` **or** `OPENAI_BASE_URL` + `OPENAI_GATEWAY_API_KEY`
 - `ORBIT_DEFAULT_MODEL` (+ optional per-agent overrides `ORBIT_MODEL_*`)
 - `PRODUCT_DATA_SOURCE=tavily` + `TAVILY_API_KEY` — live web leads (free tier)
+- `PRODUCT_DATA_SOURCE=googlecse` + `GOOGLE_CSE_ID` + `GOOGLE_CSE_KEY` (or `GOOGLE_API_KEY`) — Google Programmable Search results with real product links
+- `PRODUCT_DATA_SOURCE=serpapi` + `SERPAPI_API_KEY` — Google Shopping results with product links
 - `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` —
   remote profile persistence; missing URL → guest mode (localStorage)
 - `ORBIT_VISION_URL` + `ORBIT_VISION_API_KEY` — optional image-search vision

@@ -27,6 +27,7 @@ import { runEvidenceAgent } from "@/lib/agents/evidence-agent";
 import { composeFinalAnswer, fallbackMarkdown } from "@/lib/agents/final-answer";
 import { runSpecificationAgent, fallbackSpecification, type Specification } from "@/lib/specification";
 import { getProductSource, type ProductListing, retailerSpecificQueries, searchRetailers } from "@/lib/agents/product-source";
+import { createDefaultProviders, runUnifiedDiscovery } from "@/lib/providers/unified-discovery";
 import { normalizeProduct, dedupeProducts, isIndividualProductPage, type Product } from "@/lib/products/schema";
 import { buildGateQuery, gateProduct, prioritiesIn, modelTokens } from "@/lib/products/intent";
 import { fetchProductImage } from "@/lib/products/extract-image";
@@ -261,8 +262,10 @@ const discoverStep = createStep({
       runs.push({ agent: "re-rank", model: `client:${reRankCandidates.length} cached candidates` });
     } else {
       try {
-        const found = await src.search({ q: message, budget: discovery.budget }, undefined);
-        webLeads.push(...found);
+        /* Curated catalogue first for covered categories (smartphones), with
+           Tavily/Gemini supplementing for breadth. */
+        const unified = await runUnifiedDiscovery(discovery, message, createDefaultProviders(src));
+        webLeads.push(...unified.products);
         if (!webLeads.length) {
           degrades.push("live web search returned no results — heuristic guidance only");
           degraded = true;
@@ -451,8 +454,9 @@ const validateStep = createStep({
     const leadRows: Product[] = reRankCandidates.length
       ? reRankCandidates
       : webLeads
-          .filter((l) => l.title && l.url)
-          .map((l) => normalizeProduct(l, getProductSource().kind))
+          /* Curated catalogue rows carry no URL by design; live leads need one. */
+          .filter((l) => l.title && (l.url || !l.isLive))
+          .map((l) => normalizeProduct(l, l.url ? getProductSource().kind : "curated"))
           .filter((p) => p.name !== "Unknown product");
     /* Hard constraints BEFORE ranking (a mandatory-constraint violator never
        ranks, never masquerades as a match). */

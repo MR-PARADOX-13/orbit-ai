@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+const isDev = process.env.NODE_ENV !== "production";
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -12,8 +14,9 @@ const nextConfig: NextConfig = {
     },
   },
   /* Security headers applied to every response. Inline styles are required by
-     the claymorphic component styling, so style-src permits 'unsafe-inline';
-     script/src are locked to same-origin to reduce XSS surface. */
+     the claymorphic component styling, so style-src permits 'unsafe-inline'.
+     Next.js bootstraps hydration with inline scripts, so scripts also need
+     'unsafe-inline' (a per-request nonce would require dynamic rendering). */
   async headers() {
     return [
       {
@@ -23,7 +26,7 @@ const nextConfig: NextConfig = {
             key: "Content-Security-Policy",
             value:
               "default-src 'self'; " +
-              "script-src 'self'; " +
+              `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}; ` +
               "style-src 'self' 'unsafe-inline'; " +
               "img-src 'self' data: https:; " +
               "connect-src 'self' https:; " +

@@ -4,6 +4,15 @@ import type { Product } from "@/lib/products/schema";
 /* Demo cards are the same validated ChatCard the API returns — with isLive:false. */
 export type DemoCard = ChatCard;
 
+/** Raw retrieval source shown in a product's evidence panel. */
+export interface SourceRef {
+  title: string;
+  url: string;
+  snippet?: string;
+  retrievedAt?: string;
+  price?: string;
+}
+
 export interface ChatMessage {
   id: number;
   role: "user" | "assistant";
@@ -11,6 +20,8 @@ export interface ChatMessage {
   card?: DemoCard;
   /** Ranked web-discovered products (leads), from the validated product schema. */
   products?: Product[];
+  /** Retrieval sources behind the products (per-product evidence). */
+  sources?: SourceRef[];
   /** Honest note when the web search found pages but no individual products. */
   productsNote?: string;
   /** True when this message is an error and can be retried. */

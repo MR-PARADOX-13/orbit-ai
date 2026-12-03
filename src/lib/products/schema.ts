@@ -222,7 +222,9 @@ export function normalizeProduct(
   const snippet = optStr(row.snippet, 500);
   // A price exists only when the row/adapter explicitly stated one.
   const price = optStr(row.price, 60);
-  const priceVerified = typeof price === "string" && price.length > 0 && !/not verified/i.test(price);
+  // Curated catalogue snapshots are time-sensitive observations, not live checks.
+  const curatedSnapshot = sourceId === "curated" && typeof price === "string" && price.length > 0 && !/not verified/i.test(price);
+  const priceVerified = typeof price === "string" && price.length > 0 && !/not verified/i.test(price) && !curatedSnapshot;
   const ratingMatch = typeof snippet === "string" ? snippet.match(/([1-5]\.?\d?)\s*(?:\/\s*5|star|★)/i) : null;
   const countMatch = typeof snippet === "string" ? snippet.match(/([\d,]{2,8})\s*(?:reviews|ratings)\b/i) : null;
   const stock =
@@ -242,10 +244,10 @@ export function normalizeProduct(
     sourceId,
     name: name ?? "Unknown product",
     brand,
-    price: priceVerified ? price : null,
+    price: priceVerified || curatedSnapshot ? price : null,
     currency: "INR",
     originalPrice: null,
-    priceVeracity: priceVerified ? "verified" : price === "Price not verified" ? "unverified" : "unavailable",
+    priceVeracity: priceVerified ? "verified" : curatedSnapshot || price === "Price not verified" ? "unverified" : "unavailable",
     productUrl: sourceUrl,
     sourceUrl,
     imageUrl: safeUrl(row.imageUrl),
@@ -333,7 +335,7 @@ export function dedupeProducts(products: Product[]): Product[] {
 const JUNK_PATHS = new Set([
   "s", "search", "results", "list", "lists", "collection", "collections", "category",
   "categories", "stores", "store", "shop", "all", "best", "top", "pricelist",
-  "price-list", "filters", "tag", "blog", "browse", "l", "c", "m", "discount",
+  "price-list", "filters", "tag", "blog", "browse", "l", "c", "m", "discount", "content",
   "news", "reviews", "review", "specifications", "story", "articles",
   "compare", "comparison", "versus", "vs", "alternatives", "similar", "related",
   "deals", "offers", "sale", "discount", "coupon", "promo", "cashback",
@@ -344,7 +346,16 @@ const JUNK_PATHS = new Set([
 ]);
 const SEARCH_QUERY_KEYS = ["k", "q", "s", "rh", "filter", "sort", "search", "query", "keyword"];
 const SOCIAL_HOSTS = ["instagram.com", "youtube.com", "youtu.be", "tiktok.com", "facebook.com", "x.com", "twitter.com", "pinterest.com", "reddit.com", "linkedin.com", "quora.com", "medium.com"];
-const LISTICLE_TITLE = /\b(best|top\s*\d+|top-rated picks|you'?ll love|must watch|full list|buying guide|wishlist for|list of|top\s*rated|highest\s*rated|most\s*popular|trending)\b/i;
+const LISTICLE_TITLE = /\b(best|top\s*\d+|top-rated picks|you'?ll love|must watch|full list|buying guide|wishlist for|list of|top\s*rated|highest\s*rated|most\s*popular|trending)\b|\bunder\s*₹?\s*[\d,]+/i;
+
+/* Marketplaces host product pages, stores, service plans and search results on
+   one domain — only their known product-path shapes are individual products. */
+const MARKETPLACE_RULES: Array<{ host: (h: string) => boolean; path: RegExp }> = [
+  { host: (h) => /(^|\.)amazon\.[a-z.]+$/.test(h), path: /^\/(?:dp|gp\/product)\//i },
+  { host: (h) => h === "flipkart.com" || h.endsWith(".flipkart.com"), path: /\/p\//i },
+  { host: (h) => /(^|\.)jiomart\.com$/.test(h), path: /\/product\//i },
+  { host: (h) => /(^|\.)croma\.com$/.test(h), path: /\/p\//i },
+];
 
 /** Social/video posts are never individual product pages, no matter the slug. */
 function isSocialHost(host: string): boolean {
@@ -368,10 +379,12 @@ export function isIndividualProductPage(url: string | null, title: string, hasPr
     // Check for social hosts
     const isSocial = isSocialHost(u.hostname);
     // Check for review/article hosts
-    const REVIEW_HOSTS = ["gadgets360.com", "digit.in", "91mobiles.com", "mysmartprice.com", "smartprix.com", "pricebaba.com", "compareraja.in", "gadgetsnow.com", "techradar.com", "cnet.com", "theverge.com", "engadget.com", "androidauthority.com", "gsmarena.com", "phonearena.com", "notebookcheck.net", "laptopmag.com", "pcmag.com", "tomshardware.com", "anandtech.com", "pricebefore.com", "buyhatke.com"];
+    const REVIEW_HOSTS = ["gadgets360.com", "digit.in", "91mobiles.com", "mysmartprice.com", "smartprix.com", "pricebaba.com", "compareraja.in", "gadgetsnow.com", "techradar.com", "cnet.com", "theverge.com", "engadget.com", "androidauthority.com", "gsmarena.com", "phonearena.com", "notebookcheck.net", "laptopmag.com", "pcmag.com", "tomshardware.com", "anandtech.com", "pricebefore.com", "buyhatke.com", "wikipedia.org", "cashify.in"];
     const isReviewHost = REVIEW_HOSTS.some((h) => u.hostname.toLowerCase().includes(h));
     const junk = hasJunkPath || hasSearchParam || isSocial || isReviewHost;
     if (junk) return false;
+    const market = MARKETPLACE_RULES.find((r) => r.host(u.hostname.toLowerCase()));
+    if (market) return market.path.test(u.pathname);
     if (hasPrice) return true;
     // No price: require a product-like URL path (e.g. /dp/B0..., /p/itm..., /product/...)
     const PRODUCT_PATH_PATTERNS = ["/dp/", "/p/", "/product/", "/products/", "/item/", "/m/"];

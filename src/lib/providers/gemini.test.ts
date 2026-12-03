@@ -9,7 +9,7 @@ import type { ProductQuery } from "@/lib/providers";
 const mockGenerateContent = vi.hoisted(() => vi.fn());
 const mockModels = { generateContent: mockGenerateContent };
 const mockGoogleGenAI = vi.hoisted(() =>
-  vi.fn(function MockGoogleGenAI(this: { apiKey: string; models: typeof mockModels }, opts: { apiKey: string }) {
+  vi.fn(function MockGoogleGenAI(this: { apiKey: string; models: typeof mockModels }, opts: { apiKey: string; apiVersion?: string }) {
     this.apiKey = opts.apiKey;
     this.models = mockModels;
   }),
@@ -56,7 +56,7 @@ function mockEmptyResponse() {
 beforeEach(() => {
   mockGenerateContent.mockReset();
   mockGoogleGenAI.mockReset();
-  mockGoogleGenAI.mockImplementation(function MockGoogleGenAI(this: { apiKey: string; models: typeof mockModels }, opts: { apiKey: string }) {
+  mockGoogleGenAI.mockImplementation(function MockGoogleGenAI(this: { apiKey: string; models: typeof mockModels }, opts: { apiKey: string; apiVersion?: string }) {
     this.apiKey = opts.apiKey;
     this.models = mockModels;
   });
@@ -96,6 +96,11 @@ describe("GeminiProvider — configuration gating", () => {
     expect(provider.kind).toBe("none");
   });
 
+  it("accepts a Google AI Studio GOOGLE_API_KEY as the Gemini key", () => {
+    const provider = new GeminiProvider({ GOOGLE_API_KEY: "alias-key" });
+    expect(provider.kind).toBe("gemini");
+  });
+
   it("uses default model when GEMINI_MODEL not set", () => {
     const provider = new GeminiProvider({ GEMINI_API_KEY: "key" });
     expect(provider["model"]).toBe("gemini-2.5-flash");
@@ -129,12 +134,38 @@ describe("GeminiProvider — search with valid grounded response", () => {
     expect(mockGenerateContent).toHaveBeenCalledTimes(1);
   });
 
+  it("extracts direct product links from markdown instead of grounding redirects", async () => {
+    const provider = new GeminiProvider(envWithKey);
+    mockGroundedResponse(
+      "**OnePlus Nord Buds 2R** — ₹1,899 — [Buy](https://www.croma.com/oneplus-nord-buds-2r/p/271701)\n" +
+        "**Sony WH-1000XM5** — ₹26,990\n* Croma: [Croma](https://www.croma.com/sony-wh-1000xm5/p/2)",
+      [{ uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/x", title: "croma.com" }],
+    );
+
+    const result = await provider.search(baseQuery);
+
+    expect(result.products).toHaveLength(2);
+    expect(result.products[0]).toMatchObject({
+      title: "OnePlus Nord Buds 2R",
+      price: "₹1,899",
+      url: "https://www.croma.com/oneplus-nord-buds-2r/p/271701",
+      vendor: "croma.com",
+    });
+    expect(result.products[1]).toMatchObject({
+      title: "Sony WH-1000XM5",
+      price: "₹26,990",
+      url: "https://www.croma.com/sony-wh-1000xm5/p/2",
+    });
+  });
+
   it("passes model and grounding tool to SDK", async () => {
     const provider = new GeminiProvider(envWithKey);
     mockGroundedResponse("Redmi 13C at ₹9,245", [{ uri: "https://flipkart.com/p/1", title: "Redmi 13C" }], []);
 
     await provider.search(baseQuery);
 
+    const init = mockGoogleGenAI.mock.calls[0][0];
+    expect(init.apiVersion).toBe("v1beta");
     const call = mockGenerateContent.mock.calls[0][0];
     expect(call.model).toBe("gemini-2.5-flash");
     expect(call.config.tools).toBeDefined();
@@ -159,6 +190,18 @@ describe("GeminiProvider — error handling", () => {
     const result = await provider.search(baseQuery);
     expect(result.products).toEqual([]);
     expect(result.error).toBeTruthy();
+  });
+
+  it("retries once on a transient 503 before giving up", async () => {
+    const provider = new GeminiProvider(envWithKey);
+    mockGenerateContent.mockRejectedValueOnce(new Error("503 UNAVAILABLE: high demand"));
+    mockGroundedResponse(
+      "**JBL Wave Buds** — ₹1,199 — [Buy](https://www.flipkart.com/jbl-wave-buds/p/itm1)",
+      [{ uri: "https://flipkart.com/p/1", title: "Flipkart" }],
+    );
+    const result = await provider.search(baseQuery);
+    expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+    expect(result.products.length).toBeGreaterThan(0);
   });
 
   it("maps quota/rate-limit errors", async () => {

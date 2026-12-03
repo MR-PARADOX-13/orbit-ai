@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatMessages } from "@/components/chat-messages";
 import { ComparePanel } from "@/components/compare-panel";
 import { Composer } from "@/components/composer";
-import { getDemoReply, type ChatMessage } from "@/components/demo";
+import { getDemoReply, type ChatMessage, type SourceRef } from "@/components/demo";
 import { Header } from "@/components/header";
 import { PrefsPanel } from "@/components/prefs-panel";
 import { RichText } from "@/components/rich-text";
@@ -165,12 +165,23 @@ export default function Home() {
 
   // Responses carry already-normalized products straight from the API —
   // only harden the URL for rendering, never re-run the raw-lead mapper.
-  const deliver = useCallback((reply: { text: string; card?: ChatMessage["card"] | null; products?: unknown; productsLimited?: boolean }, degraded: string[] | undefined, failed = false) => {
+  const deliver = useCallback((reply: { text: string; card?: ChatMessage["card"] | null; products?: unknown; productsLimited?: boolean; sources?: unknown }, degraded: string[] | undefined, failed = false) => {
     const safeUrl = (u: unknown) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : null);
     const products = Array.isArray(reply.products)
       ? (reply.products as Record<string, unknown>[])
           .filter((p) => typeof p.name === "string" && typeof p.id === "string")
           .map((p) => ({ ...(p as unknown as Product), productUrl: safeUrl(p.productUrl), sourceUrl: safeUrl(p.sourceUrl), imageUrl: safeUrl(p.imageUrl), price: typeof p.price === "string" ? p.price : null }))
+      : [];
+    const sources: SourceRef[] = Array.isArray(reply.sources)
+      ? (reply.sources as Record<string, unknown>[])
+          .filter((s) => typeof s.title === "string")
+          .map((s) => ({
+            title: String(s.title),
+            url: safeUrl(s.url) ?? "",
+            snippet: typeof s.snippet === "string" ? s.snippet : undefined,
+            retrievedAt: typeof s.retrievedAt === "string" ? s.retrievedAt : undefined,
+            price: typeof s.price === "string" ? s.price : undefined,
+          }))
       : [];
     const refinementHint = extractRefinementHint(degraded);
     const productsNote =
@@ -179,7 +190,7 @@ export default function Home() {
         : undefined;
     setMessages((m) => [
       ...m,
-      { id: ++nextId.current, role: "assistant", text: reply.text, card: reply.card ?? undefined, products, productsNote, failed, refinementHint },
+      { id: ++nextId.current, role: "assistant", text: reply.text, card: reply.card ?? undefined, products, sources, productsNote, failed, refinementHint },
     ]);
   }, []);
 
@@ -228,7 +239,7 @@ export default function Home() {
         const reply = await fetchRerank(text, products);
         stopTimers();
         lastFailed.current = null;
-        deliver({ text: reply.reply?.text ?? "Empty response.", card: reply.reply?.card ?? null, products: reply.products, productsLimited: reply.productsLimited }, reply.degraded);
+        deliver({ text: reply.reply?.text ?? "Empty response.", card: reply.reply?.card ?? null, products: reply.products, sources: reply.sources, productsLimited: reply.productsLimited }, reply.degraded);
       } catch (err) {
         stopTimers();
         deliver({ text: `**${err instanceof Error ? err.message : "Something went wrong."}**`, card: null, products: [] }, undefined, true);
@@ -263,7 +274,7 @@ export default function Home() {
         stopTimers();
         lastFailed.current = null;
         setStreamingText("");
-        deliver(reply.reply ? { text: reply.reply.text, card: reply.reply.card, products: reply.products, productsLimited: reply.productsLimited } : { text: "Empty response.", card: null }, reply.degraded);
+        deliver(reply.reply ? { text: reply.reply.text, card: reply.reply.card, products: reply.products, sources: reply.sources, productsLimited: reply.productsLimited } : { text: "Empty response.", card: null }, reply.degraded);
       } catch (err) {
         stopTimers();
         setStreamingText("");
@@ -435,21 +446,25 @@ export default function Home() {
                 onCheckPrice={checkPrice}
                 onRetry={retry}
                 onRefine={(hint) => send(hint)}
+                onCompareTop={(ids) => setSelected(ids.slice(0, 4))}
+                onFollowUp={(text) => send(text)}
               />
               {streamingText && pending ? (
-                <li className="msg-in flex gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_33%_28%,#FFFFFF_0%,#FFFDF9_45%,#EDE5D6_80%,#D3C7B3_100%)] shadow-raised-sm" aria-hidden="true">
-                    <span className="text-clay-deep">O</span>
-                  </span>
-                  <div className="flex min-w-0 flex-col items-start max-w-[min(42rem,88%)]">
-                    <div className="bubble-assist rounded-msg px-4 py-3 text-md leading-relaxed sm:px-5 sm:py-3.5 sm:text-base">
-                      <RichText text={streamingText} />
-                      <span className="typing-dot" style={{ animationDelay: "140ms" }} />
-                      <span className="typing-dot" style={{ animationDelay: "280ms" }} />
-                      <span className="typing-dot" style={{ animationDelay: "420ms" }} />
+                <ol aria-label="Streaming reply" className="mx-auto flex w-full max-w-3xl flex-col">
+                  <li className="msg-in flex gap-3">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_33%_28%,#FFFFFF_0%,#FFFDF9_45%,#EDE5D6_80%,#D3C7B3_100%)] shadow-raised-sm" aria-hidden="true">
+                      <span className="text-clay-deep">O</span>
+                    </span>
+                    <div className="flex min-w-0 flex-col items-start max-w-[min(42rem,88%)]">
+                      <div className="bubble-assist rounded-msg px-4 py-3 text-md leading-relaxed sm:px-5 sm:py-3.5 sm:text-base">
+                        <RichText text={streamingText} />
+                        <span className="typing-dot" style={{ animationDelay: "140ms" }} />
+                        <span className="typing-dot" style={{ animationDelay: "280ms" }} />
+                        <span className="typing-dot" style={{ animationDelay: "420ms" }} />
+                      </div>
                     </div>
-                  </div>
-                </li>
+                  </li>
+                </ol>
               ) : null}
               {selectedProducts.length >= 2 ? (
                 <div className="mx-auto max-w-3xl px-1 pb-4">

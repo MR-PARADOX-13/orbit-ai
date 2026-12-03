@@ -18,7 +18,7 @@ import {
   SourceReference,
   emptyResult,
 } from "@/lib/providers";
-import { getProductSource, type ProductListing } from "@/lib/agents/product-source";
+import { getProductSource, type ProductListing, type ProductSource } from "@/lib/agents/product-source";
 import { gate } from "@/lib/agents/concurrency";
 import { getGeminiProvider } from "@/lib/providers/gemini";
 
@@ -238,14 +238,33 @@ export async function runUnifiedDiscovery(
   };
 }
 
-/** Factory: build default providers from env. */
-export function createDefaultProviders(): {
+/* ProductSource returns plain listings; wrap it in the provider contract. */
+export function productSourceProvider(source: ProductSource): DiscoveryProvider {
+  return {
+    kind: source.kind,
+    reason: source.reason,
+    async search(query: ProductQuery): Promise<DiscoveryResult> {
+      const products = await source.search({ q: query.q, budget: query.budget });
+      return {
+        products,
+        grounding: {
+          provider: source.kind,
+          searchQueries: [query.q],
+          sources: products.map((p) => ({ title: p.title, url: p.url ?? "", snippet: p.snippet })),
+          retrievedAt: new Date().toISOString(),
+        },
+      };
+    },
+  };
+}
+
+/** Factory: build default providers from env (or a caller-supplied source). */
+export function createDefaultProviders(source: ProductSource = getProductSource()): {
   gemini: DiscoveryProvider;
   tavily: DiscoveryProvider;
 } {
-  const tavily = getProductSource() as unknown as DiscoveryProvider;
   return {
     gemini: getGeminiProvider(),
-    tavily,
+    tavily: productSourceProvider(source),
   };
 }
