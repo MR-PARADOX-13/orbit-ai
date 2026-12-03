@@ -2,3 +2,8 @@ node_modules
 .next
 .env*
 os trash
+
+# Development artifacts
+*.tsbuildinfo
+dev.log
+supabase/.temp/
